@@ -3,9 +3,8 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-
-import { createRsbuild } from "@rsbuild/core";
 import { maypop } from "@basilica-digital/maypop-sdk/rsbuild";
+import { createRsbuild } from "@rsbuild/core";
 
 function readSandboxConfigValue(html, name) {
   const match = html.match(new RegExp(`"${name}":"([^"]+)"`));
@@ -37,10 +36,7 @@ test("the Rsbuild plugin wraps the real development server", async () => {
       headers: { Accept: "text/html" },
     }).then((response) => response.text());
     assert.match(hostHtml, /Maypop sandbox/);
-    const appRequestToken = readSandboxConfigValue(
-      hostHtml,
-      "appRequestToken",
-    );
+    const appRequestToken = readSandboxConfigValue(hostHtml, "appRequestToken");
 
     const app = await fetch(
       `${url}/?__maypop_app=${encodeURIComponent(appRequestToken)}`,
@@ -58,7 +54,10 @@ test("the Rsbuild plugin wraps the real development server", async () => {
 
     const multiplayerWasm = await fetch(`${url}/sdk/iroh-v1_bg.wasm`);
     assert.equal(multiplayerWasm.status, 200);
-    assert.equal(multiplayerWasm.headers.get("content-type"), "application/wasm");
+    assert.equal(
+      multiplayerWasm.headers.get("content-type"),
+      "application/wasm",
+    );
     await multiplayerWasm.arrayBuffer();
   } finally {
     await started.server.close();

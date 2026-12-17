@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { EventEmitter, once } from "node:events";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -25,7 +32,7 @@ async function startElsewhere(root, then) {
     'import { EventEmitter } from "node:events";',
     'import { maypop } from "@basilica-digital/maypop-sdk/vite";',
     "await maypop().configureServer({",
-    "  config: { root: " + JSON.stringify(root) + ", logger: { info() {} } },",
+    `  config: { root: ${JSON.stringify(root)}, logger: { info() {} } },`,
     "  httpServer: new EventEmitter(),",
     "  middlewares: { use() {} },",
     "});",
@@ -52,7 +59,9 @@ const lockPath = (root) => join(root, ".maypop", "local", ".lock");
 /** Whether this system tells when a process started (procfs, or a usable ps). */
 function readsProcessStart() {
   try {
-    execFileSync("ps", ["-o", "lstart=", "-p", String(process.pid)], { stdio: "ignore" });
+    execFileSync("ps", ["-o", "lstart=", "-p", String(process.pid)], {
+      stdio: "ignore",
+    });
     return true;
   } catch {
     return existsSync("/proc/self/stat");
@@ -81,25 +90,40 @@ test("moves an older SDK's machine files into local/, leaving its lock alone", a
   const root = await app(t);
   const data = join(root, ".maypop");
   await mkdir(data, { recursive: true });
-  await writeFile(join(data, "kv.json"), JSON.stringify({ schemaVersion: 1, shared: {}, members: {} }));
-  await writeFile(join(data, "config.json"), JSON.stringify({ appId: "app", viewerId: "viewer" }));
-  await writeFile(join(data, "mcp.json"), JSON.stringify({ schemaVersion: 1, servers: [] }));
+  await writeFile(
+    join(data, "kv.json"),
+    JSON.stringify({ schemaVersion: 1, shared: {}, members: {} }),
+  );
+  await writeFile(
+    join(data, "config.json"),
+    JSON.stringify({ appId: "app", viewerId: "viewer" }),
+  );
+  await writeFile(
+    join(data, "mcp.json"),
+    JSON.stringify({ schemaVersion: 1, servers: [] }),
+  );
   // An old lock naming a live process, as a committed one does after a restart.
   await writeFile(join(data, ".lock"), String(process.ppid) + "\n");
 
   const close = await start(root);
   t.after(close);
-  const identity = JSON.parse(await readFile(join(data, "local", "config.json"), "utf8"));
+  const identity = JSON.parse(
+    await readFile(join(data, "local", "config.json"), "utf8"),
+  );
   assert.equal(identity.appId, "app");
   for (const moved of ["kv.json", "mcp.json"]) {
     await assert.rejects(stat(join(data, moved)), { code: "ENOENT" });
     await stat(join(data, "local", moved));
   }
-  assert.equal(await readFile(join(data, ".lock"), "utf8"), String(process.ppid) + "\n");
+  assert.equal(
+    await readFile(join(data, ".lock"), "utf8"),
+    String(process.ppid) + "\n",
+  );
 });
 
 test("takes over a lock unless the process that wrote it still runs", async (t) => {
-  if (!readsProcessStart()) return t.skip("this system cannot tell when a process started");
+  if (!readsProcessStart())
+    return t.skip("this system cannot tell when a process started");
   const root = await app(t);
   const local = join(root, ".maypop", "local");
   await mkdir(local, { recursive: true });
@@ -122,7 +146,10 @@ test("refuses data a development server in another process holds", async (t) => 
   const root = await app(t);
   const other = await startElsewhere(root, "setInterval(() => {}, 1000);");
   t.after(() => other.kill("SIGKILL"));
-  await assert.rejects(start(root), /already in use by another development server/);
+  await assert.rejects(
+    start(root),
+    /already in use by another development server/,
+  );
 });
 
 test("a server that exits clears its lock, and one killed outright is taken over", async (t) => {

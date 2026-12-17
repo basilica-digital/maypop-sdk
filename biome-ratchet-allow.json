@@ -1,0 +1,20 @@
+{
+  "//": "Permanent exceptions: each suppression below was reviewed and the code cannot avoid it; its reason says why. scripts/biome-suppressions.mjs fails on a suppression this file does not list, and a new entry needs the Loosen Check label.",
+  "allow": [
+    {
+      "rule": "biome-ignore-all assist/source/organizeImports",
+      "file": "src/index.ts",
+      "reason": "dist/index.d.ts keeps the export order pinned in test/fixtures/published-sources.json."
+    },
+    {
+      "rule": "biome-ignore format",
+      "file": "src/index.ts",
+      "reason": "dist/index.d.ts copies the statement byte for byte; the formatter's trailing comma would change the pinned bytes."
+    },
+    {
+      "rule": "biome-ignore lint/suspicious/noRedundantUseStrict",
+      "file": "src/runtime/prelude.ts",
+      "reason": "src/runtime.ts is a classic script that contract tests evaluate as text; Biome parses every .ts file as a module, where the directive would be redundant."
+    }
+  ]
+}

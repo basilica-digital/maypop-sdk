@@ -1,12 +1,49 @@
+// biome-ignore-all assist/source/organizeImports: dist/index.d.ts keeps the export order pinned in test/fixtures/published-sources.json.
 import "./runtime.js";
 import type { MaypopSdk } from "./v1.js";
 
 export type Maypop = MaypopSdk;
-export type { MaypopMcpDiscovery, MaypopIntegrationNeed, MaypopUnavailableIntegration, MaypopIntegrationUnavailableError } from "./v1.js";
+export type {
+  MaypopOwnership,
+  MaypopProduct,
+  MaypopProductList,
+  MaypopPurchasedProduct,
+  MaypopPurchaseResult,
+  MaypopPurchaseUnavailableReason,
+  MaypopWriteRefusal,
+} from "./v1.js";
+// biome-ignore format: dist/index.d.ts copies this statement byte for byte (test/fixtures/published-sources.json).
+export type { MaypopMcpDiscovery, MaypopMcpScope, MaypopMcpScopeFilter, MaypopMcpConnectRequest, MaypopMcpConnectResult, MaypopIntegrationNeed, MaypopUnavailableIntegration, MaypopIntegrationUnavailableError } from "./v1.js";
+export type {
+  MaypopExecution,
+  MaypopExecutionRecord,
+  MaypopFunction,
+  MaypopFunctionAccess,
+  MaypopFunctionCallerUsage,
+  MaypopFunctionDailyQuota,
+  MaypopFunctionKind,
+  MaypopFunctionQuota,
+  MaypopFunctionQuotaLimited,
+  MaypopFunctionQuotaSummary,
+  MaypopFunctionRejection,
+  MaypopFunctionRole,
+  MaypopFunctions,
+  MaypopFunctionStats,
+  MaypopFunctionStatsFilter,
+  MaypopFunctionUsage,
+  MaypopFunctionUsageCounters,
+  MaypopNotify,
+} from "./v1.js";
 
 /** Check whether an integration needs to be reconnected or replaced. */
-export function isIntegrationUnavailableError(error: unknown): error is import("./v1.js").MaypopIntegrationUnavailableError {
-  return error instanceof Error && "code" in error && error.code === "maypop/integration-unavailable";
+export function isIntegrationUnavailableError(
+  error: unknown,
+): error is import("./v1.js").MaypopIntegrationUnavailableError {
+  return (
+    error instanceof Error &&
+    "code" in error &&
+    error.code === "maypop/integration-unavailable"
+  );
 }
 
 const browserOnly = (): never => {

@@ -1,11 +1,11 @@
 import {
   createContext,
   createElement,
+  type ReactElement,
+  type ReactNode,
   useContext,
   useMemo,
   useSyncExternalStore,
-  type ReactElement,
-  type ReactNode,
 } from "react";
 
 import { maypop as defaultMaypop, type Maypop } from "./index.js";
@@ -123,6 +123,7 @@ class SessionStore {
       });
     };
 
+    const unsubscribeSession = this.client.on("sessionchange", sync);
     const unsubscribeMode = this.client.on("modechange", sync);
     const unsubscribeTheme = this.client.on("themechange", sync);
     const unsubscribeRevoked = this.client.on("revoked", () => {
@@ -134,6 +135,7 @@ class SessionStore {
     this.stop = () => {
       if (!isCurrent()) return;
       ++this.generation;
+      unsubscribeSession();
       unsubscribeMode();
       unsubscribeTheme();
       unsubscribeRevoked();
@@ -253,9 +255,59 @@ class KvStore {
   }
 }
 
+/** The SKUs the viewer owns, as {@link useMaypopOwned} reports them. */
+export type MaypopOwnedState =
+  | { status: "loading" }
+  | Awaited<ReturnType<Maypop["owned"]>>;
+
+const LOADING_OWNED: MaypopOwnedState = Object.freeze({ status: "loading" });
+
+class OwnedStore {
+  private snapshot: MaypopOwnedState = LOADING_OWNED;
+  private readonly listeners = new Set<() => void>();
+  private stop: (() => void) | null = null;
+  private generation = 0;
+
+  constructor(private readonly client: Maypop) {}
+
+  readonly getSnapshot = (): MaypopOwnedState => this.snapshot;
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    if (this.listeners.size === 1) this.start();
+    return () => {
+      this.listeners.delete(listener);
+      if (this.listeners.size === 0) this.stop?.();
+    };
+  };
+
+  private start(): void {
+    const generation = ++this.generation;
+    // Each read is numbered so an older answer landing after a newer one
+    // can't overwrite it.
+    let latest = 0;
+    const load = () => {
+      const read = ++latest;
+      void this.client.owned().then((owned) => {
+        if (generation !== this.generation || read !== latest) return;
+        this.snapshot = owned;
+        for (const listener of this.listeners) listener();
+      });
+    };
+    const unsubscribe = this.client.on("ownedchange", load);
+    load();
+    this.stop = () => {
+      ++this.generation;
+      unsubscribe();
+      this.stop = null;
+    };
+  }
+}
+
 type ReactSdkContext = {
   client: Maypop;
   session: SessionStore;
+  owned: OwnedStore;
   kv: Map<string, KvStore>;
 };
 
@@ -263,6 +315,7 @@ function createReactSdkContext(client: Maypop): ReactSdkContext {
   return {
     client,
     session: new SessionStore(client),
+    owned: new OwnedStore(client),
     kv: new Map(),
   };
 }
@@ -319,6 +372,20 @@ export function useMaypopMode(): MaypopMode {
 /** Subscribe to the host's current color theme. */
 export function useMaypopTheme(): MaypopTheme {
   return useMaypopSession().theme;
+}
+
+/**
+ * Subscribe to the SKUs the viewer owns in this app, re-read whenever the
+ * host reports a change. `"unavailable"` means this host can't sell: show no
+ * paywall.
+ */
+export function useMaypopOwned(): MaypopOwnedState {
+  const store = useContext(MaypopContext).owned;
+  return useSyncExternalStore(
+    store.subscribe,
+    store.getSnapshot,
+    store.getSnapshot,
+  );
 }
 
 /** A live value and mutation state for one key in the app's shared KV store. */

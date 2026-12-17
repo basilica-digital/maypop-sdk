@@ -15,7 +15,6 @@
 //   - host/injected/service-worker scripts embedded by the backend.
 //   - shell.html and the prebuilt Iroh transport consumed by the backend.
 
-import esbuild from "esbuild";
 import { execFileSync } from "node:child_process";
 import {
   copyFileSync,
@@ -26,8 +25,11 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import esbuild from "esbuild";
+import { joinSources } from "./join.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
+joinSources();
 const outDir = process.argv[2] ? process.argv[2] : join(here, "dist");
 mkdirSync(outDir, { recursive: true });
 
@@ -45,6 +47,28 @@ const STUBBED = [
   "https-proxy-agent",
 ];
 
+const brandSvgPlugin = {
+  name: "brand-svg",
+  setup(build) {
+    build.onLoad({ filter: /[\\/]brand[\\/][^\\/]+\.svg$/ }, (args) => {
+      const svg = readFileSync(args.path, "utf8");
+      const viewBox = svg.match(/<svg[^>]*\sviewBox="([^"]+)"/)?.[1];
+      const circles = [...svg.matchAll(/<circle\s([^>]*?)\/?>/g)].map(
+        ([, attrs]) =>
+          Object.fromEntries(
+            [...attrs.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, k, v]) => [
+              k,
+              v,
+            ]),
+          ),
+      );
+      if (!viewBox || circles.length === 0)
+        throw new Error(`${args.path} must be a viewBox of circles`);
+      return { contents: JSON.stringify({ viewBox, circles }), loader: "json" };
+    });
+  },
+};
+
 const stubPlugin = {
   name: "stub-pi-vendors",
   setup(build) {
@@ -53,10 +77,13 @@ const stubPlugin = {
     // openai-completions provider directly and never touch the registry, so
     // stub it out — this drops all the other provider modules (and the heavy
     // vendor SDKs they import) and keeps the output a single ESM file.
-    build.onResolve({ filter: /providers\/(register-builtins|n)\.js$/ }, (args) => ({
-      path: args.path,
-      namespace: "pi-empty",
-    }));
+    build.onResolve(
+      { filter: /providers\/(register-builtins|n)\.js$/ },
+      (args) => ({
+        path: args.path,
+        namespace: "pi-empty",
+      }),
+    );
     build.onLoad({ filter: /.*/, namespace: "pi-empty" }, () => ({
       contents: "export default {};",
       loader: "js",
@@ -65,7 +92,9 @@ const stubPlugin = {
     // Belt-and-suspenders: if any kept module still references a vendor SDK,
     // resolve it to a callable Proxy so named imports don't fail the build. The
     // openai-completions path never executes these, so the no-ops are inert.
-    const escaped = STUBBED.map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    const escaped = STUBBED.map((s) =>
+      s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+    );
     const vendorFilter = new RegExp(`^(?:${escaped.join("|")})(?:/.*)?$`);
     build.onResolve({ filter: vendorFilter }, (args) => ({
       path: args.path,
@@ -107,7 +136,10 @@ await esbuild.build({
 // The shell loads host.js as a classic script; an IIFE keeps its modules out
 // of the shell page's global scope.
 await esbuild.build({
-  entryPoints: { host: join(here, "src/host.ts") },
+  entryPoints: {
+    host: join(here, "src/host.ts"),
+    "maypop-badge": join(here, "src/badge.ts"),
+  },
   bundle: true,
   format: "iife",
   platform: "browser",
@@ -115,7 +147,17 @@ await esbuild.build({
   minify: true,
   legalComments: "none",
   outdir: outDir,
+  plugins: [brandSvgPlugin],
 });
+
+const notice = await esbuild.transform(
+  `(${readFileSync(join(here, "src/runtime/ai-limit-notice.ts"), "utf8").trim()})`,
+  { minifyWhitespace: true, minifyIdentifiers: true, target: "es2022" },
+);
+writeFileSync(
+  join(outDir, "ai-limit-notice.js"),
+  notice.code.trim().replace(/;$/, ""),
+);
 
 // The capability chunks are served by the Maypop host at runtime. Framework
 // bundlers must leave those URL imports alone instead of trying to resolve a
@@ -125,7 +167,9 @@ for (const name of ["index.js", "v1.js"]) {
   const source = readFileSync(path, "utf8");
   const imports = source.match(/\bimport\(/g) ?? [];
   if (imports.length !== 3) {
-    throw new Error(`${name} contained ${imports.length} runtime imports; expected 3`);
+    throw new Error(
+      `${name} contained ${imports.length} runtime imports; expected 3`,
+    );
   }
   writeFileSync(
     path,
@@ -155,6 +199,7 @@ await esbuild.build({
   entryPoints: {
     next: join(here, "src/next.ts"),
     rsbuild: join(here, "src/rsbuild.ts"),
+    sandbox: join(here, "src/sandbox.ts"),
     vite: join(here, "src/vite.ts"),
   },
   bundle: true,
@@ -169,27 +214,68 @@ await esbuild.build({
 
 // Emit declarations from the same TypeScript graph as the JavaScript build.
 // The public surfaces intentionally use only their own types, so the selected
-// declaration files are self-contained in the output directory.
+// declaration files are self-contained in the output directory. The compiler
+// is TypeScript 7, installed as `typescript-7` (see package.json).
 const tmp = join(outDir, ".dts-tmp");
 rmSync(tmp, { recursive: true, force: true });
 execFileSync(
-  join(here, "node_modules", ".bin", "tsc"),
-  ["--emitDeclarationOnly", "--outDir", tmp],
+  process.execPath,
+  [
+    join(here, "node_modules", "typescript-7", "bin", "tsc"),
+    "--emitDeclarationOnly",
+    "--outDir",
+    tmp,
+  ],
   { cwd: here, stdio: "inherit" },
 );
 copyFileSync(join(tmp, "agent", "index.d.ts"), join(outDir, "agent-v1.d.ts"));
 const rawIndexDeclaration = readFileSync(join(tmp, "index.d.ts"), "utf8");
-const indexDeclaration = rawIndexDeclaration.replace('import "./runtime.js";\n', "");
+const indexDeclaration = rawIndexDeclaration.replace(
+  'import "./runtime.js";\n',
+  "",
+);
 if (indexDeclaration === rawIndexDeclaration) {
-  throw new Error("generated index.d.ts did not contain the bundled runtime import");
+  throw new Error(
+    "generated index.d.ts did not contain the bundled runtime import",
+  );
 }
 writeFileSync(join(outDir, "index.d.ts"), indexDeclaration);
 copyFileSync(join(tmp, "react.d.ts"), join(outDir, "react.d.ts"));
 copyFileSync(join(tmp, "next.d.ts"), join(outDir, "next.d.ts"));
 copyFileSync(join(tmp, "rsbuild.d.ts"), join(outDir, "rsbuild.d.ts"));
+copyFileSync(join(tmp, "sandbox.d.ts"), join(outDir, "sandbox.d.ts"));
 copyFileSync(join(tmp, "vite.d.ts"), join(outDir, "vite.d.ts"));
 copyFileSync(join(tmp, "v1.d.ts"), join(outDir, "v1.d.ts"));
 rmSync(tmp, { recursive: true, force: true });
+
+const functionsTmp = join(outDir, ".functions-dts-tmp");
+rmSync(functionsTmp, { recursive: true, force: true });
+execFileSync(
+  process.execPath,
+  [
+    join(here, "node_modules", "typescript-7", "bin", "tsc"),
+    "--ignoreConfig",
+    "--declaration",
+    "--emitDeclarationOnly",
+    "--target",
+    "ES2022",
+    "--module",
+    "ESNext",
+    "--moduleResolution",
+    "Bundler",
+    "--strict",
+    "--skipLibCheck",
+    "--lib",
+    "ES2022",
+    "--outDir",
+    functionsTmp,
+    join(here, "functions", "guest.ts"),
+    join(here, "functions", "host.d.ts"),
+  ],
+  { cwd: here, stdio: "inherit" },
+);
+copyFileSync(join(functionsTmp, "guest.d.ts"), join(outDir, "functions.d.ts"));
+rmSync(functionsTmp, { recursive: true, force: true });
 
 copyFileSync(join(here, "shell.html"), join(outDir, "shell.html"));
 copyFileSync(

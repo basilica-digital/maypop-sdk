@@ -14,5 +14,6 @@
     "outDir": ".dts-tmp",
     "noEmitOnError": false
   },
-  "include": ["src/**/*.ts"]
+  "include": ["src/**/*.ts"],
+  "exclude": ["src/runtime/**", "src/v1/**"]
 }

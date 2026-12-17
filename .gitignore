@@ -4,3 +4,6 @@ node_modules
 dist/
 *.tgz
 .next-test-*/
+# Joined from src/runtime/ and src/v1/ by join.mjs.
+/src/runtime.ts
+/src/v1.ts

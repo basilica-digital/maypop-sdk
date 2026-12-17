@@ -1,0 +1,213 @@
+{
+  "oldCookie": [
+    {
+      "cookie": {
+        "cvrOrder": 5000000,
+        "order": 5000000,
+        "policyVersion": 1,
+        "version": 2,
+        "viewFingerprint": "view"
+      },
+      "lastMutationIDChanges": {},
+      "patch": [
+        {
+          "op": "clear"
+        },
+        {
+          "key": "notes/a",
+          "op": "put",
+          "value": {
+            "author": "member",
+            "updatedAt": "",
+            "value": {
+              "revision": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "cookie": {
+        "cvrOrder": 1099514773504,
+        "order": 1099514773504,
+        "policyVersion": 1,
+        "version": 3,
+        "viewFingerprint": "view"
+      },
+      "lastMutationIDChanges": {
+        "$client": 1
+      },
+      "patch": [
+        {
+          "key": "notes/a",
+          "op": "put",
+          "value": {
+            "author": "member",
+            "updatedAt": "",
+            "value": {
+              "revision": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "cookie": {
+        "cvrOrder": 1099515822080,
+        "order": 1099515822080,
+        "policyVersion": 1,
+        "version": 4,
+        "viewFingerprint": "view"
+      },
+      "lastMutationIDChanges": {},
+      "patch": [
+        {
+          "key": "notes/a",
+          "op": "put",
+          "value": {
+            "author": "member",
+            "updatedAt": "",
+            "value": {
+              "revision": 2
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "staleSibling": {
+    "firstEdit": {
+      "cookie": {
+        "cvrOrder": 1099517919232,
+        "order": 1099517919232,
+        "policyVersion": 1,
+        "version": 6,
+        "viewFingerprint": "view"
+      },
+      "lastMutationIDChanges": {
+        "$client": 1
+      },
+      "patch": [
+        {
+          "op": "clear"
+        },
+        {
+          "key": "notes/a",
+          "op": "put",
+          "value": {
+            "author": "member",
+            "updatedAt": "",
+            "value": {
+              "revision": 1
+            }
+          }
+        }
+      ]
+    },
+    "secondEdit": {
+      "cookie": {
+        "cvrOrder": 1099518967808,
+        "order": 1099518967808,
+        "policyVersion": 1,
+        "version": 7,
+        "viewFingerprint": "view"
+      },
+      "lastMutationIDChanges": {
+        "$client": 2
+      },
+      "patch": [
+        {
+          "key": "notes/a",
+          "op": "put",
+          "value": {
+            "author": "member",
+            "updatedAt": "",
+            "value": {
+              "revision": 2
+            }
+          }
+        }
+      ]
+    },
+    "shared": {
+      "cookie": {
+        "cvrOrder": 1099516870656,
+        "order": 1099516870656,
+        "policyVersion": 1,
+        "version": 5,
+        "viewFingerprint": "view"
+      },
+      "lastMutationIDChanges": {},
+      "patch": [
+        {
+          "op": "clear"
+        },
+        {
+          "key": "notes/a",
+          "op": "put",
+          "value": {
+            "author": "member",
+            "updatedAt": "",
+            "value": {
+              "revision": 0
+            }
+          }
+        }
+      ]
+    },
+    "stale": [
+      {
+        "cookie": {
+          "cvrOrder": 1099516870657,
+          "order": 1099516870657,
+          "policyVersion": 1,
+          "version": 5,
+          "viewFingerprint": "view"
+        },
+        "lastMutationIDChanges": {},
+        "patch": [
+          {
+            "op": "clear"
+          },
+          {
+            "key": "notes/a",
+            "op": "put",
+            "value": {
+              "author": "member",
+              "updatedAt": "",
+              "value": {
+                "revision": 0
+              }
+            }
+          }
+        ]
+      },
+      {
+        "cookie": {
+          "cvrOrder": 1099516870658,
+          "order": 1099516870658,
+          "policyVersion": 1,
+          "version": 5,
+          "viewFingerprint": "view"
+        },
+        "lastMutationIDChanges": {},
+        "patch": [
+          {
+            "op": "clear"
+          },
+          {
+            "key": "notes/a",
+            "op": "put",
+            "value": {
+              "author": "member",
+              "updatedAt": "",
+              "value": {
+                "revision": 0
+              }
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

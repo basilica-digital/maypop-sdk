@@ -1,5 +1,5 @@
 /** Compile-time decisions API regressions, checked by the SDK declaration build. */
-import "../../v1";
+import "../v1.js";
 
 type DecisionRequest = Parameters<Window["maypop"]["ai"]["decide"]>[0];
 type DecisionResponse = Awaited<ReturnType<Window["maypop"]["ai"]["decide"]>>;
@@ -11,7 +11,10 @@ accepts({
     is_bug: {
       type: "noul",
       instructions: "Is the customer reporting a software defect?",
-      criteria: { true: "describes broken behaviour", false: "asks a question" },
+      criteria: {
+        true: "describes broken behaviour",
+        false: "asks a question",
+      },
     },
   },
 });
@@ -22,7 +25,11 @@ accepts({
     team: {
       type: "choice",
       instructions: "Which team should own this ticket?",
-      criteria: { payments: "checkout or billing", frontend: "rendering", account: "login" },
+      criteria: {
+        payments: "checkout or billing",
+        frontend: "rendering",
+        account: "login",
+      },
     },
     urgency: {
       type: "score",
@@ -31,18 +38,42 @@ accepts({
     },
   },
 });
-accepts({ state: ["a", { b: 1 }], questions: { q: { type: "noul", instructions: { ask: "x" }, criteria: { true: "t", false: "f" } } } });
+accepts({
+  state: ["a", { b: 1 }],
+  questions: {
+    q: {
+      type: "noul",
+      instructions: { ask: "x" },
+      criteria: { true: "t", false: "f" },
+    },
+  },
+});
 
 // @ts-expect-error `questions` is required.
 accepts({ state: "x" });
 // @ts-expect-error `state` is required.
 accepts({ questions: {} });
-// @ts-expect-error A score's criteria are an ordered list of levels, not a map.
-accepts({ state: "x", questions: { q: { type: "score", instructions: "i", criteria: { low: "l" } } } });
-// @ts-expect-error A noul needs both sides.
-accepts({ state: "x", questions: { q: { type: "noul", instructions: "i", criteria: { true: "t" } } } });
-// @ts-expect-error Unknown question types are rejected.
-accepts({ state: "x", questions: { q: { type: "rank", instructions: "i", criteria: ["a"] } } });
+accepts({
+  state: "x",
+  questions: {
+    // @ts-expect-error A score's criteria are an ordered list of levels, not a map.
+    q: { type: "score", instructions: "i", criteria: { low: "l" } },
+  },
+});
+accepts({
+  state: "x",
+  questions: {
+    // @ts-expect-error A noul needs both sides.
+    q: { type: "noul", instructions: "i", criteria: { true: "t" } },
+  },
+});
+accepts({
+  state: "x",
+  questions: {
+    // @ts-expect-error Unknown question types are rejected.
+    q: { type: "rank", instructions: "i", criteria: ["a"] },
+  },
+});
 
 const read = (response: DecisionResponse) => {
   const a = response.answers.q;

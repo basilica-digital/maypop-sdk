@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createElement } from "react";
-import TestRenderer, { act } from "react-test-renderer";
-
 import {
   MaypopProvider,
   useMaypopKV,
   useMaypopSession,
 } from "@basilica-digital/maypop-sdk/react";
+import { createElement } from "react";
+import TestRenderer, { act } from "react-test-renderer";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -62,17 +61,17 @@ function createClient() {
   };
 }
 
+function Probe({ onRender }) {
+  onRender({
+    session: useMaypopSession(),
+    count: useMaypopKV("count", 0),
+  });
+  return null;
+}
+
 test("React hooks coordinate readiness, lifecycle events, and KV state", async () => {
   const fake = createClient();
   let rendered;
-
-  function Probe() {
-    rendered = {
-      session: useMaypopSession(),
-      count: useMaypopKV("count", 0),
-    };
-    return null;
-  }
 
   let root;
   await act(async () => {
@@ -80,7 +79,11 @@ test("React hooks coordinate readiness, lifecycle events, and KV state", async (
       createElement(
         MaypopProvider,
         { client: fake.client },
-        createElement(Probe),
+        createElement(Probe, {
+          onRender: (hooks) => {
+            rendered = hooks;
+          },
+        }),
       ),
     );
   });
@@ -95,6 +98,9 @@ test("React hooks coordinate readiness, lifecycle events, and KV state", async (
   assert.equal(rendered.count.value, 3);
   assert.equal(rendered.count.isMutating, false);
 
+  fake.client.user = { id: "guest", username: "Guest" };
+  await act(async () => fake.emit("sessionchange"));
+  assert.equal(rendered.session.user.username, "Guest");
   fake.client.mode = "read-only";
   await act(async () => fake.emit("modechange"));
   assert.equal(rendered.session.mode, "read-only");

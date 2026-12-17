@@ -71,7 +71,10 @@ export type ShellPermissionEvent<W = unknown> =
   | { type: "forget"; gone: (ask: ShellAsk<W>) => boolean };
 
 /** The answer a request already has, or null when the person must be asked. */
-function settled<W>(state: ShellPermissions<W>, ask: ShellAsk<W>): boolean | null {
+function settled<W>(
+  state: ShellPermissions<W>,
+  ask: ShellAsk<W>,
+): boolean | null {
   if (ask.features.length === 0) return false;
   if (ask.features.some((f) => state.decisions[f] === "block")) return false;
   if (ask.features.every((f) => state.decisions[f] === "allow")) return true;
@@ -132,11 +135,13 @@ export function shellPermissionQuestion(
       : `Let ${app} know your location?`;
   }
   if (camera && microphone) return `Let ${app} use your camera and microphone?`;
-  return camera ? `Let ${app} use your camera?` : `Let ${app} use your microphone?`;
+  return camera
+    ? `Let ${app} use your camera?`
+    : `Let ${app} use your microphone?`;
 }
 
 /** The window properties `shellFrameAsks` walks. */
-export interface ShellWindow {
+interface ShellWindow {
   parent: unknown;
 }
 
@@ -173,7 +178,7 @@ export function shellAsksForApp(win: {
 }
 
 /** The `Storage` methods the session keeps the tab's answers with. */
-export interface ShellPermissionStore {
+interface ShellPermissionStore {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
 }

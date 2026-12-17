@@ -80,12 +80,13 @@
     var nodes = document.querySelectorAll("video, img");
     // Bounded: an app with hundreds of thumbnails shouldn't pay per node.
     var limit = Math.min(nodes.length, 40);
-    for (var i = 0; i < limit; i++) {
-      var el = nodes[i];
-      var r = el.getBoundingClientRect();
+    for (let i = 0; i < limit; i++) {
+      const el = nodes[i];
+      const r = el.getBoundingClientRect();
       if (r.bottom <= 0 || r.top >= innerHeight) continue;
       if (r.right <= 0 || r.left >= innerWidth) continue;
-      var area = Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0)) *
+      const area =
+        Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0)) *
         Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0));
       if (area > bestArea) {
         bestArea = area;
@@ -99,17 +100,18 @@
   function sampleMedia(el) {
     // A video with no frame yet, or an image still decoding, draws nothing —
     // sampling it would report black and flash the glow off.
-    if (el.tagName === "VIDEO" && (el.readyState < 2 || !el.videoWidth)) return null;
+    if (el.tagName === "VIDEO" && (el.readyState < 2 || !el.videoWidth))
+      return null;
     if (el.tagName === "IMG" && (!el.complete || !el.naturalWidth)) return null;
     var c = scratch();
     try {
       c.drawImage(el, 0, 0, CANVAS_N, CANVAS_N);
-      var d = c.getImageData(0, 0, CANVAS_N, CANVAS_N).data;
-      var r = 0,
+      const d = c.getImageData(0, 0, CANVAS_N, CANVAS_N).data;
+      let r = 0,
         g = 0,
         b = 0,
         n = 0;
-      for (var i = 0; i < d.length; i += 4) {
+      for (let i = 0; i < d.length; i += 4) {
         if (d[i + 3] < 8) continue; // transparent pixels aren't colour
         r += d[i];
         g += d[i + 1];
@@ -118,7 +120,7 @@
       }
       if (!n) return null;
       return [r / n, g / n, b / n];
-    } catch (e) {
+    } catch {
       // Tainted canvas (a cross-origin image inside the app). Nothing to do
       // but fall through to the surface sampler.
       return null;
@@ -149,12 +151,12 @@
       g = 0,
       b = 0,
       n = 0;
-    for (var i = 0; i < pts.length; i++) {
-      var x = pts[i][0] * innerWidth,
+    for (let i = 0; i < pts.length; i++) {
+      const x = pts[i][0] * innerWidth,
         y = pts[i][1] * innerHeight;
-      var stack = document.elementsFromPoint(x, y);
-      for (var j = 0; j < stack.length; j++) {
-        var bg = parseBg(getComputedStyle(stack[j]).backgroundColor);
+      const stack = document.elementsFromPoint(x, y);
+      for (let j = 0; j < stack.length; j++) {
+        const bg = parseBg(getComputedStyle(stack[j]).backgroundColor);
         if (bg) {
           r += bg[0];
           g += bg[1];
@@ -188,8 +190,8 @@
   function tick() {
     timer = null;
     if (!document.hidden) {
-      var media = appColor ? null : dominantMedia();
-      var rgb = appColor || (media && sampleMedia(media)) || sampleSurfaces();
+      const media = appColor ? null : dominantMedia();
+      const rgb = appColor || (media && sampleMedia(media)) || sampleSurfaces();
       if (rgb && changed(rgb)) {
         lastSent = rgb;
         try {
@@ -200,7 +202,7 @@
             },
             "*",
           );
-        } catch (e) {}
+        } catch {}
       }
     }
     schedule();
@@ -221,12 +223,12 @@
     schedule();
   }
 
-  addEventListener("message", function (e) {
+  addEventListener("message", (e) => {
     if (e.data && e.data.type === "maypop:ambient-start") start();
   });
 
   // The app's own colour, validated by the runtime.
-  addEventListener("maypop:ambient-color", function (e) {
+  addEventListener("maypop:ambient-color", (e) => {
     appColor = e.detail || null;
   });
 
@@ -236,11 +238,11 @@
   // is the entire cost to an app nobody is asking.
   try {
     parent.postMessage({ type: "maypop:ambient-hello" }, "*");
-  } catch (e) {}
+  } catch {}
 
   // A hidden tab does no work at all, and wakes with an immediate sample so
   // the glow is right by the time the frame is visible again.
-  document.addEventListener("visibilitychange", function () {
+  document.addEventListener("visibilitychange", () => {
     if (!started) return;
     if (document.hidden) {
       clearTimeout(timer);
@@ -252,5 +254,4 @@
       timer = setTimeout(tick, 0);
     }
   });
-
 })();

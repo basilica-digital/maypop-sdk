@@ -18,7 +18,7 @@ import { join } from "node:path";
  * commits it even when its own `.gitignore` says nothing. `kv-policy.json`
  * stays beside it: the platform reads it from the app's committed source.
  */
-export const LOCAL_DIRECTORY = "local";
+const LOCAL_DIRECTORY = "local";
 
 /** What SDKs before `local/` wrote straight into the data directory. */
 const LEGACY_LOCAL_ENTRIES = [
@@ -113,7 +113,7 @@ function readOwner(path: string): LockOwner | null {
 const heldLocks = new Set<string>();
 
 /**
- * Whether a lock no longer means a development server holds the data. It
+ * Whether a lock is stale: it does not show a development server holding the data. It
  * holds only while the very process that wrote it runs: a gone PID, a PID a
  * restart gave to another process, and one naming this process without
  * holding it are stale. So is one with no start time where this system can

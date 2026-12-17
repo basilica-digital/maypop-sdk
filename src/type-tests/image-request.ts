@@ -1,5 +1,5 @@
 /** Compile-time image API regressions, checked by the SDK declaration build. */
-import "../../v1";
+import "../v1.js";
 
 type ImageRequest = Parameters<Window["maypop"]["ai"]["image"]>[0];
 const accepts = (request: ImageRequest) => request;
@@ -10,7 +10,11 @@ accepts({ prompt: "a fox", tier: "fast", size: "4K", n: 2 });
 accepts({ prompt: "a fox", tier: "quality" });
 accepts({ prompt: "a fox", tier: "quality", size: "2K", n: 1 });
 accepts({ prompt: "a fox", tier: "quality", size: "2560x1440" });
-accepts({ prompt: "a fox", tier: "quality", image: ["https://example.com/ref.jpg"] });
+accepts({
+  prompt: "a fox",
+  tier: "quality",
+  image: ["https://example.com/ref.jpg"],
+});
 
 // @ts-expect-error Pro has no 3K preset.
 accepts({ prompt: "a fox", tier: "quality", size: "3K" });
@@ -21,9 +25,17 @@ accepts({ prompt: "a fox", tier: "quality", size: "anything" });
 // @ts-expect-error Quality supports one output image.
 accepts({ prompt: "a fox", tier: "quality", n: 2 });
 // @ts-expect-error Quality does not support sequential generation.
-accepts({ prompt: "a fox", tier: "quality", sequential_image_generation: "auto" });
+accepts({
+  prompt: "a fox",
+  tier: "quality",
+  sequential_image_generation: "auto",
+});
 // @ts-expect-error Quality does not support batches through provider options.
-accepts({ prompt: "a fox", tier: "quality", sequential_image_generation_options: { max_images: 2 } });
+accepts({
+  prompt: "a fox",
+  tier: "quality",
+  sequential_image_generation_options: { max_images: 2 },
+});
 
 // @ts-expect-error Small presets are runtime compatibility only, not authoring options.
 accepts({ prompt: "a fox", size: "1K" });

@@ -1,9 +1,9 @@
 import type { RsbuildPlugin } from "@rsbuild/core";
 
+import { sandboxMarkerCleanupScript } from "./sandbox/app-frame.js";
+import { sendMaypopSandboxError } from "./sandbox/http.js";
 import {
   createMaypopSandboxRuntime,
-  sandboxMarkerCleanupScript,
-  sendMaypopSandboxError,
   type MaypopSandboxRuntime,
 } from "./sandbox/runtime.js";
 

@@ -26,13 +26,26 @@
  * page), the worker pulls it on demand from whichever client is asking
  * (`maypop:request-config`).
  */
-// Bump the suffix on any change that should invalidate previously-cached
+// Change the suffix on any change that should invalidate cached
 // bytes (not every change needs to — this is about cache correctness, not
 // script versioning). `CACHE_NAME_PREFIX` groups every version this worker
 // has ever used, so `activate` can find and drop the superseded ones below.
 const CACHE_NAME_PREFIX = "maypop-app-cache-";
-const CACHE_NAME = CACHE_NAME_PREFIX + "v1";
+const CACHE_NAME = `${CACHE_NAME_PREFIX}v1`;
+// INTENT(a file served from another revision is not stored under the requested one): `v` names a bundle revision, and the host answers with whichever revision is live, naming it in the ETag.
+const BUNDLE_CACHE_NAME = `${CACHE_NAME_PREFIX}bundles-v1`;
+const CURRENT_CACHES = new Set([CACHE_NAME, BUNDLE_CACHE_NAME]);
+const BUNDLE_CACHE_MAX = 48;
 const UPLOAD_PATH = /^\/_upload\/([^/]+)$/;
+const BUNDLE_ASSET_PATH = /\.(?:m?js|css)$/i;
+const ADMITTED_DOCUMENTS_MAX = 16;
+// INTENT(an open document's admission lapses after the host's freshness window): the host lets open files go stale for at most 60 seconds.
+const ADMISSION_MS = 60_000;
+const ASSET_ATTRIBUTE = /\b(?:src|href)\s*=\s*["']([^"']+)["']/gi;
+
+// INTENT(a cached file is only served to a document the host just served that references it): the host checks reach on every entry document.
+const admittedDocuments = new Map();
+let bundleCacheWork = Promise.resolve();
 
 // { apiBase, token } | null — populated by the page, lost on worker restart.
 let config = null;
@@ -44,6 +57,10 @@ self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
+      // INTENT(a document loaded after the worker starts comes from the browser, not a worker refetch): the browser starts the navigation, so the partitioned asset cookie is attached.
+      if (self.registration.navigationPreload) {
+        await self.registration.navigationPreload.enable();
+      }
       // Drop caches from a superseded version of this worker — otherwise a
       // CACHE_NAME bump (e.g. because cached bytes turned out to be wrong)
       // leaves the old, stale cache sitting in storage forever alongside the
@@ -51,7 +68,9 @@ self.addEventListener("activate", (event) => {
       const keys = await caches.keys();
       await Promise.all(
         keys
-          .filter((k) => k.startsWith(CACHE_NAME_PREFIX) && k !== CACHE_NAME)
+          .filter(
+            (k) => k.startsWith(CACHE_NAME_PREFIX) && !CURRENT_CACHES.has(k),
+          )
           .map((k) => caches.delete(k)),
       );
       await self.clients.claim();
@@ -99,10 +118,13 @@ async function ensureConfig(clientId) {
 
 /** Mint a signed download URL for `cid` via the app-api, using `cfg`'s token. */
 async function signedUrlFor(cfg, cid) {
-  const res = await fetch(cfg.apiBase + "/app-api/drive/" + encodeURIComponent(cid), {
-    headers: { Authorization: "Bearer " + cfg.token },
-  });
-  if (!res.ok) throw new Error("drive/" + cid + " -> " + res.status);
+  const res = await fetch(
+    `${cfg.apiBase}/app-api/drive/${encodeURIComponent(cid)}`,
+    {
+      headers: { Authorization: `Bearer ${cfg.token}` },
+    },
+  );
+  if (!res.ok) throw new Error(`drive/${cid} -> ${res.status}`);
   const body = await res.json();
   return body.url;
 }
@@ -117,11 +139,11 @@ async function handleUpload(event, cid) {
   const cfg = await ensureConfig(event.clientId);
   if (!cfg) return new Response("no app session available", { status: 401 });
 
-  let signedUrl;
+  let signedUrl: string;
   try {
     signedUrl = await signedUrlFor(cfg, cid);
   } catch {
-    return new Response("failed to resolve " + cid, { status: 502 });
+    return new Response(`failed to resolve ${cid}`, { status: 502 });
   }
 
   const upstreamHeaders = {};
@@ -138,9 +160,151 @@ async function handleUpload(event, cid) {
   return upstream;
 }
 
+function isVersionedBundleUrl(url) {
+  if (url.origin !== self.location.origin) return false;
+  if (url.pathname.startsWith("/app-api/")) return false;
+  if (!BUNDLE_ASSET_PATH.test(url.pathname)) return false;
+  return Boolean(url.searchParams.get("v"));
+}
+
+function isVersionedBundleAsset(request, url) {
+  if (request.mode === "navigate" || request.headers.has("range")) return false;
+  return isVersionedBundleUrl(url);
+}
+
+function noStore(response) {
+  const cacheControl = response.headers.get("cache-control") ?? "";
+  return /(?:^|[\s,])no-store(?:$|[\s,;])/i.test(cacheControl);
+}
+
+function isPublicEntryDocument(response) {
+  if (response.status !== 200) return false;
+  const type = response.headers.get("content-type") ?? "";
+  const cacheControl = response.headers.get("cache-control") ?? "";
+  return type.startsWith("text/html") && !/\bprivate\b/i.test(cacheControl);
+}
+
+function versionedUrlsIn(html, base) {
+  const urls = new Set();
+  for (const [, raw] of html.matchAll(ASSET_ATTRIBUTE)) {
+    try {
+      const url = new URL(raw.replaceAll("&amp;", "&"), base);
+      if (isVersionedBundleUrl(url)) urls.add(url.href);
+    } catch {}
+  }
+  return urls;
+}
+
+async function handleDocument(event) {
+  // INTENT(a private document is the browser preload, not a worker refetch): the worker's own fetch omits the partitioned asset cookie.
+  const response =
+    (await Promise.resolve(event.preloadResponse).catch(() => undefined)) ??
+    (await fetch(event.request));
+  const clientId = event.resultingClientId;
+  if (clientId && isPublicEntryDocument(response)) {
+    const base = response.url || event.request.url;
+    const urls = await response
+      .clone()
+      .text()
+      .then((html) => versionedUrlsIn(html, base))
+      .catch(() => new Set());
+    admittedDocuments.set(clientId, {
+      until: Date.now() + ADMISSION_MS,
+      urls: Promise.resolve(urls),
+      urlsSync: urls,
+    });
+    for (const oldest of admittedDocuments.keys()) {
+      if (admittedDocuments.size <= ADMITTED_DOCUMENTS_MAX) break;
+      admittedDocuments.delete(oldest);
+    }
+  }
+  return response;
+}
+
+function currentAdmission(clientId) {
+  const admission = admittedDocuments.get(clientId);
+  if (!admission) return null;
+  if (Date.now() >= admission.until) {
+    admittedDocuments.delete(clientId);
+    return null;
+  }
+  return admission;
+}
+
+function admittedNow(clientId, href) {
+  return currentAdmission(clientId)?.urlsSync.has(href) ?? false;
+}
+
+async function admittedFor(clientId, href) {
+  const admission = currentAdmission(clientId);
+  if (!admission) return false;
+  return (await admission.urls).has(href);
+}
+
+function servedRevisionMatches(response, url) {
+  return response.headers.get("etag") === `"${url.searchParams.get("v")}"`;
+}
+
+// INTENT(an overlapping hit and miss keep the cache at its bound): every write and eviction runs one at a time.
+function mutateBundleCache(event, work) {
+  const run = bundleCacheWork.then(work).catch(() => {});
+  bundleCacheWork = run;
+  event.waitUntil(run);
+}
+
+async function trimBundleCache(cache) {
+  const keys = await cache.keys();
+  const excess = keys.length - BUNDLE_CACHE_MAX;
+  // INTENT(the cache keeps the most recently used files once it is full): keys list in insertion order and a hit re-inserts.
+  for (const key of keys.slice(0, Math.max(0, excess))) await cache.delete(key);
+}
+
+async function handleBundleAsset(event, url) {
+  const cache = await caches.open(BUNDLE_CACHE_NAME);
+  if (await admittedFor(event.clientId, url.href)) {
+    const cached = await cache.match(event.request);
+    if (cached) {
+      const touched = cached.clone();
+      mutateBundleCache(event, async () => {
+        await cache.delete(event.request);
+        await cache.put(event.request, touched);
+        await trimBundleCache(cache);
+      });
+      return cached;
+    }
+  }
+  const response = await fetch(event.request);
+  if (
+    response.status === 200 &&
+    !noStore(response) &&
+    servedRevisionMatches(response, url)
+  ) {
+    const stored = response.clone();
+    mutateBundleCache(event, async () => {
+      await cache.put(event.request, stored);
+      await trimBundleCache(cache);
+    });
+  }
+  return response;
+}
+
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
-  const match = new URL(event.request.url).pathname.match(UPLOAD_PATH);
-  if (!match) return;
-  event.respondWith(handleUpload(event, match[1]));
+  const url = new URL(event.request.url);
+  const match = url.pathname.match(UPLOAD_PATH);
+  if (match) {
+    event.respondWith(handleUpload(event, match[1]));
+    return;
+  }
+  if (event.request.mode === "navigate") {
+    if (url.origin === self.location.origin) {
+      event.respondWith(handleDocument(event));
+    }
+    return;
+  }
+  if (isVersionedBundleAsset(event.request, url)) {
+    // INTENT(a private document is the browser preload, not a worker refetch): a file the host did not admit stays with the browser, which still sends the asset cookie.
+    if (!admittedNow(event.clientId, url.href)) return;
+    event.respondWith(handleBundleAsset(event, url));
+  }
 });

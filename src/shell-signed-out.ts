@@ -50,7 +50,9 @@ export function shellSignedOut(options: {
     : null;
   if (options.expired) {
     return {
-      message: open ? "Session expired." : "Session expired. Open this app again in Maypop.",
+      message: open
+        ? "Session expired."
+        : "Session expired. Open this app again in Maypop.",
       open,
     };
   }

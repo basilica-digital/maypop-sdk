@@ -1,0 +1,37 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.3.6/schema.json",
+  "files": {
+    "includes": [
+      "src/**/*.ts",
+      "test/**/*.{mjs,ts}",
+      "*.mjs",
+      "!src/runtime",
+      "!src/v1",
+      "!test/fixtures"
+    ]
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "recommended": true
+    }
+  },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2
+  },
+  "overrides": [
+    {
+      "includes": ["**/*.test.*"],
+      "plugins": [
+        "../lint/test-reads-source.grit",
+        "../lint/test-constant-asserts.grit"
+      ]
+    },
+    {
+      "includes": ["**", "!**/*.web.*", "!**/*.native.*"],
+      "plugins": ["../lint/barrel.grit"]
+    }
+  ]
+}

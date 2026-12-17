@@ -4,9 +4,11 @@ import type { NextConfig } from "next";
 import {
   APP_PERMISSIONS_POLICY,
   SANDBOX_APP_QUERY,
+} from "./sandbox/app-frame.js";
+import {
   createMaypopSandboxServer,
   type MaypopSandboxServer,
-} from "./sandbox/runtime.js";
+} from "./sandbox/server.js";
 
 /** Options for the local Maypop Next.js development host. */
 export interface MaypopNextOptions {
@@ -42,9 +44,8 @@ type MaypopNextGlobal = typeof globalThis & {
 
 const NEXT_KV_PULL_INTERVAL_MS = 1_000;
 const maypopNextGlobal = globalThis as MaypopNextGlobal;
-const nextSandboxes =
-  maypopNextGlobal.__maypopNextSandboxes ??
-  (maypopNextGlobal.__maypopNextSandboxes = new Map());
+maypopNextGlobal.__maypopNextSandboxes ??= new Map();
+const nextSandboxes = maypopNextGlobal.__maypopNextSandboxes;
 
 function sandboxKey(root: string, options: MaypopNextOptions): string {
   return JSON.stringify([

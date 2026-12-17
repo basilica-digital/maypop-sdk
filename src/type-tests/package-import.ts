@@ -1,7 +1,7 @@
 import maypop, {
   getMaypop,
-  maypop as namedMaypop,
   type Maypop,
+  maypop as namedMaypop,
 } from "../index.js";
 
 const defaultSdk: Maypop = maypop;

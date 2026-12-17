@@ -1,5 +1,5 @@
 /** Compile-time model tier regressions, checked by the SDK declaration build. */
-import "../../v1";
+import "../v1.js";
 
 type ChatRequest = Parameters<Window["maypop"]["ai"]["chat"]>[0];
 const acceptsChat = (request: ChatRequest) => request;

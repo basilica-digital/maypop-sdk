@@ -1,6 +1,6 @@
 {
   "name": "@basilica-digital/maypop-sdk",
-  "version": "1.9.1",
+  "version": "1.12.0",
   "type": "module",
   "description": "The browser SDK for apps running on Maypop.",
   "license": "Apache-2.0",
@@ -53,6 +53,17 @@
       "import": "./dist/vite.js",
       "default": "./dist/vite.js"
     },
+    "./sandbox": {
+      "types": "./dist/sandbox.d.ts",
+      "import": "./dist/sandbox.js",
+      "default": "./dist/sandbox.js"
+    },
+    "./functions": {
+      "types": "./dist/functions.d.ts",
+      "import": "./functions/guest.ts",
+      "default": "./functions/guest.ts"
+    },
+    "./functions/*": "./functions/*",
     "./contracts/*": "./contracts/*",
     "./source/runtime": "./src/runtime.ts",
     "./source/v1": "./src/v1.ts",
@@ -61,6 +72,7 @@
   "files": [
     "README.md",
     "contracts",
+    "functions",
     "dist",
     "src/runtime.ts",
     "src/v1.ts"
@@ -101,21 +113,31 @@
     "build:prebuilt": "node build.mjs prebuilt",
     "prepack": "pnpm build",
     "prepublishOnly": "pnpm test",
-    "test": "pnpm build && node --test test/*.test.mjs"
+    "test": "pnpm build && node --test test/*.test.mjs",
+    "typecheck": "node join.mjs && node node_modules/typescript-7/bin/tsc --noEmit && node node_modules/typescript-7/bin/tsc --ignoreConfig --noEmit --target ES2022 --module ESNext --moduleResolution Bundler --strict --skipLibCheck --lib ES2022 functions/guest.ts functions/host.d.ts",
+    "lint": "node join.mjs && biome lint --error-on-warnings && node ../scripts/biome-suppressions.mjs .",
+    "lint:fix": "node join.mjs fix lint --write",
+    "format": "node join.mjs && biome check --linter-enabled=false",
+    "format:fix": "node join.mjs fix check --write --linter-enabled=false",
+    "knip": "knip && knip --production --include files,dependencies"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.8",
     "@earendil-works/pi-agent-core": "0.84.2",
     "@earendil-works/pi-ai": "0.84.2",
     "@rsbuild/core": "2.2.8",
     "@types/node": "26.0.0",
     "@types/react": "19.2.6",
     "esbuild": "0.28.2",
+    "fake-indexeddb": "6.2.5",
+    "knip": "6.39.0",
     "next": "16.3.5",
     "react": "19.2.0",
     "react-dom": "19.2.0",
     "react-test-renderer": "19.2.0",
     "replicache": "15.3.0",
     "typescript": "5.7.3",
+    "typescript-7": "npm:typescript@7.0.2",
     "vite": "8.3.0"
   }
 }

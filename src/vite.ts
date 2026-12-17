@@ -1,11 +1,9 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin } from "vite";
 
-import {
-  createMaypopSandboxRuntime,
-  sandboxMarkerCleanupScript,
-  sendMaypopSandboxError,
-} from "./sandbox/runtime.js";
+import { sandboxMarkerCleanupScript } from "./sandbox/app-frame.js";
+import { sendMaypopSandboxError } from "./sandbox/http.js";
+import { createMaypopSandboxRuntime } from "./sandbox/runtime.js";
 
 /** Options for the local Maypop Vite development host. */
 export interface MaypopVitePluginOptions {
@@ -54,7 +52,9 @@ export interface MaypopVitePlugin {
 }
 
 /** Wrap Vite's dev server in a Maypop host configured by `.maypop/dev.json`. */
-export function maypop(options: MaypopVitePluginOptions = {}): MaypopVitePlugin {
+export function maypop(
+  options: MaypopVitePluginOptions = {},
+): MaypopVitePlugin {
   const plugin = {
     name: "maypop-sandbox" as const,
     apply: "serve",

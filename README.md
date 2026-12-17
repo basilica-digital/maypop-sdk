@@ -5,6 +5,9 @@ same object and capabilities as the hosted `/sdk/v1.js` script: identity, KV,
 Drive, AI, integrations, multiplayer, notifications, and the other APIs in the
 typed `Maypop` contract.
 
+> This repository is a source-available copy for installing and reading. It
+> does not accept pull requests or issues; see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Install
 
 ```sh
@@ -90,6 +93,11 @@ account details. The existing `maypop.mcp.servers()` continues to list
 connected servers; updated hosts return a service-kind name, an empty URL,
 and a null account for each. Older hosts may still send connection details
 in the underlying response even though `discover()` filters them out.
+
+Discovery, server lists, and tool lists default to shared connections. Pass
+`{ scope: "personal" }` for the viewer's own connections or `{ scope: "all" }`
+for both. Use `maypop.mcp.request()` from a tap to let the viewer connect
+their own account.
 
 ```ts
 import { isIntegrationUnavailableError, maypop } from "@basilica-digital/maypop-sdk";
@@ -186,8 +194,43 @@ Maypop product shell rather than an app API.
 
 `maypop.notify()` is captured by default rather than delivered. Open the
 Maypop badge in the development host, or visit `/_maypop/notifications`, to
-inspect the requested and resolved recipients, title, body, and deep link.
-Captured calls persist in `.maypop/local/notifications.json`.
+inspect the requested and resolved recipients, title, body, deep link, topic
+subscriptions, and function notification metadata. Captured calls persist in
+`.maypop/local/notifications.json` and topic subscriptions persist in
+`.maypop/local/notify-subscriptions.json`.
+
+### Server functions
+
+Apps can call deployed server functions through `maypop.functions`:
+
+```ts
+import { maypop } from "@basilica-digital/maypop-sdk";
+
+await maypop.ready();
+const available = await maypop.functions.list();
+const result = await maypop.functions.invoke<{ total: number }>("submit_vote", {
+  choice: "a",
+});
+if (result.status === "accepted") {
+  console.log(result.data.total);
+}
+```
+
+Function authors import typed synchronous host helpers (`accept`, `reject`,
+`caller`, `kv`, `drive`, `members`, `ai`, `purchases`, `notify`, `emit`, `log`)
+from `@basilica-digital/maypop-sdk/functions`. Manage viewer topic subscriptions
+from browser code with `maypop.notify.list()`, `maypop.notify.subscribe(topic)`,
+and `maypop.notify.unsubscribe(topic)`.
+
+Locally, the development host loads built function bundles from
+`.maypop/functions/manifest.json` and executes them in Node `worker_threads`
+against the local KV (respecting `elevated` vs caller KV policy), Drive
+(enforcing caller `drive:read` and `drive:write` scopes), members, and
+notification stores. Treat local artifacts under `.maypop/functions/` as trusted
+project code: `worker.mjs` runs directly with Node privileges, so its timeout
+and empty environment do not provide filesystem isolation. When local functions
+are configured, direct client `POST /app-api/notify` calls return `403` and
+notifications are sent through a server function with `notify = true`.
 
 ### Authenticated development
 

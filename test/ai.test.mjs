@@ -43,7 +43,12 @@ globalThis.setTimeout = (fn, ms, ...args) => {
 const calls = [];
 let respond = () => new Response("{}", { status: 200 });
 globalThis.fetch = async (url, init) => {
-  const call = { url, method: init?.method, headers: init?.headers, body: init?.body };
+  const call = {
+    url,
+    method: init?.method,
+    headers: init?.headers,
+    body: init?.body,
+  };
   calls.push(call);
   if (url === `${API_BASE}/app-api/me`) {
     return new Response(JSON.stringify({ id: "viewer", username: "v" }), {
@@ -74,6 +79,7 @@ function init(scopes) {
       token: { token: SESSION, expiresIn: 3600, scopes },
       signInRequired: false,
     },
+    source: window,
     ports: [port],
   });
 }
@@ -84,7 +90,10 @@ const request = {
     destructive: {
       type: "noul",
       instructions: "Does the user want to delete or reset data?",
-      criteria: { true: "an explicit request to remove or reset", false: "no removal intent" },
+      criteria: {
+        true: "an explicit request to remove or reset",
+        false: "no removal intent",
+      },
     },
   },
 };
@@ -133,10 +142,16 @@ test("decide() posts the body verbatim to /app-api/ai/decisions with the session
 test("decide() maps a 402 to maypop/ai-limit, tells the host, and maps a backend 400 to maypop/error", async () => {
   toHost.length = 0;
   respond = () =>
-    new Response(JSON.stringify({ error: "daily allowance exhausted", code: "quota_exceeded" }), {
-      status: 402,
-      headers: { "Content-Type": "application/json" },
-    });
+    new Response(
+      JSON.stringify({
+        error: "daily allowance exhausted",
+        code: "quota_exceeded",
+      }),
+      {
+        status: 402,
+        headers: { "Content-Type": "application/json" },
+      },
+    );
   await assert.rejects(maypop.ai.decide(request), (error) => {
     assert.equal(error.code, "maypop/ai-limit");
     return true;
@@ -147,13 +162,42 @@ test("decide() maps a 402 to maypop/ai-limit, tells the host, and maps a backend
   );
 
   respond = () =>
-    new Response(JSON.stringify({ error: "`questions` must be a non-empty object" }), {
-      status: 400,
-      headers: { "Content-Type": "application/json" },
+    new Response(
+      JSON.stringify({ error: "`questions` must be a non-empty object" }),
+      {
+        status: 400,
+        headers: { "Content-Type": "application/json" },
+      },
+    );
+  await assert.rejects(
+    maypop.ai.decide({ state: "x", questions: {} }),
+    (error) => {
+      assert.equal(error.code, "maypop/error");
+      assert.match(error.message, /questions/);
+      return true;
+    },
+  );
+});
+
+test("audio() does not map a bare 402 without quota_exceeded to maypop/ai-limit", async () => {
+  for (const errorMessage of [
+    "insufficient balance",
+    "InvalidPayload:DurationOutOfRange",
+  ]) {
+    toHost.length = 0;
+    respond = () =>
+      new Response(JSON.stringify({ error: errorMessage }), {
+        status: 402,
+        headers: { "Content-Type": "application/json" },
+      });
+    await assert.rejects(maypop.ai.audio({ prompt: "Say hello" }), (error) => {
+      assert.equal(error.code, "maypop/error");
+      assert.equal(error.message, errorMessage);
+      return true;
     });
-  await assert.rejects(maypop.ai.decide({ state: "x", questions: {} }), (error) => {
-    assert.equal(error.code, "maypop/error");
-    assert.match(error.message, /questions/);
-    return true;
-  });
+    assert.deepEqual(
+      toHost.filter((m) => m.type === "maypop:ai-limit"),
+      [],
+    );
+  }
 });

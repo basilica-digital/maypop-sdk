@@ -1,5 +1,8 @@
 import {
+  type MaypopKvValue,
   MaypopProvider,
+  type MaypopProviderProps,
+  type MaypopSession,
   useMaypop,
   useMaypopApp,
   useMaypopKV,
@@ -7,19 +10,16 @@ import {
   useMaypopSession,
   useMaypopTheme,
   useMaypopViewer,
-  type MaypopKvValue,
-  type MaypopProviderProps,
-  type MaypopSession,
 } from "../react.js";
 
-const session: MaypopSession = useMaypopSession();
-const count: MaypopKvValue<number> = useMaypopKV("count", 0);
+function useTypedHooks(): [MaypopSession, MaypopKvValue<number>] {
+  return [useMaypopSession(), useMaypopKV("count", 0)];
+}
 const provider: (props: MaypopProviderProps) => React.ReactElement =
   MaypopProvider;
 
 void [
-  session,
-  count,
+  useTypedHooks,
   provider,
   useMaypop,
   useMaypopApp,

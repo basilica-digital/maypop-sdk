@@ -1,51 +1,28 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 const sdkDirectory = fileURLToPath(new URL("..", import.meta.url));
 
-test("the package declaration retains the complete public SDK type", async () => {
-  const declaration = await readFile(
-    new URL("../dist/index.d.ts", import.meta.url),
-    "utf8",
+// Regression: a declaration that imports a file dist/ does not ship, or
+// drops a public export, compiles in the SDK and breaks every app using it.
+// The app compiles with the `typescript` package (5.x), not the TypeScript 7
+// that emits the declarations, so they stay readable to older compilers.
+test("an app type-checks against the published declarations", () => {
+  const result = spawnSync(
+    process.execPath,
+    [
+      join(sdkDirectory, "node_modules", "typescript", "bin", "tsc"),
+      "-p",
+      join(sdkDirectory, "test", "types"),
+    ],
+    { cwd: sdkDirectory, encoding: "utf8" },
   );
 
-  assert.match(
-    declaration,
-    /import type \{ MaypopSdk \} from "\.\/v1\.js";/,
-  );
-  assert.match(declaration, /export type Maypop = MaypopSdk;/);
-
-  const reactDeclaration = await readFile(
-    new URL("../dist/react.d.ts", import.meta.url),
-    "utf8",
-  );
-  assert.match(reactDeclaration, /useMaypopKV<T>/);
-  assert.doesNotMatch(reactDeclaration, /declare class (Kv|Session)Store/);
-
-  const viteDeclaration = await readFile(
-    new URL("../dist/vite.d.ts", import.meta.url),
-    "utf8",
-  );
-  assert.match(viteDeclaration, /function maypop\(/);
-  assert.match(viteDeclaration, /dataDirectory\?: string/);
-  assert.doesNotMatch(viteDeclaration, /sandbox\/runtime/);
-
-  const nextDeclaration = await readFile(
-    new URL("../dist/next.d.ts", import.meta.url),
-    "utf8",
-  );
-  assert.match(nextDeclaration, /function withMaypop\(/);
-  assert.doesNotMatch(nextDeclaration, /sandbox\/runtime/);
-
-  const rsbuildDeclaration = await readFile(
-    new URL("../dist/rsbuild.d.ts", import.meta.url),
-    "utf8",
-  );
-  assert.match(rsbuildDeclaration, /function maypop\(/);
-  assert.doesNotMatch(rsbuildDeclaration, /sandbox\/runtime/);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
 });
 
 test("the package export is the hosted window.maypop object", async () => {

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  // A trailing `!` marks what ships. `pnpm knip` also runs knip --production,
+  // so a file or dependency only tests, type tests or scripts reach is unused.
+  // That run skips exports: a test may import what the package doesn't.
+  "entry": [
+    // build.mjs bundles each of these into dist/.
+    "src/{index,react,next,rsbuild,sandbox,vite,host}.ts!",
+    "src/{activity-tracker,ambient-palette,app-cache-sw,badge}.ts!",
+    "src/{agent,kv}/index.ts!",
+    // Joined from src/runtime/ and src/v1/ by join.mjs; published as source.
+    "src/{runtime,v1}.ts!",
+    "src/type-tests/*.ts",
+    "test/**/*.test.mjs"
+  ],
+  "project": ["src/**/*.ts!", "*.mjs", "test/**/*.{mjs,ts}"],
+  // Slices of src/runtime.ts and src/v1.ts, not modules: nothing imports them.
+  "ignore": ["src/runtime/**", "src/v1/**"],
+  // Each published entry exports its main function both by name and as the
+  // default export, and apps import either form.
+  "ignoreIssues": {
+    "src/{index,next,rsbuild,vite}.ts": ["duplicates"],
+    "functions/guest.ts": ["unlisted"]
+  }
+}
