@@ -5,6 +5,12 @@ All notable changes to the Maypop SDK are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/).
 
+## 1.12.1 - 2026-12-17
+
+### Fixed
+
+- Standalone SDK repository tests no longer depend on external monorepo backend files, allowing the package test suite to pass cleanly in isolation.
+
 ## 1.12.0 - 2026-12-17
 
 ### Added
