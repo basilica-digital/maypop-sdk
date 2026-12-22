@@ -7,6 +7,7 @@ import {
   sandboxHtml,
 } from "./app-frame.js";
 import { handleDriveApi, handleLocalDriveFile } from "./drive-routes.js";
+import { handleFeedInspector } from "./feed-routes.js";
 import { localFunctions } from "./function-routes.js";
 import {
   HttpError,
@@ -116,6 +117,7 @@ export async function createMaypopSandboxRuntime(
       sendEmpty(response);
       return;
     }
+    if (await handleFeedInspector(state, method, url, response)) return;
     if (method === "GET" && url.pathname === "/_maypop/session") {
       if (remoteSession) await remoteSession.currentToken();
       sendJson(response, {

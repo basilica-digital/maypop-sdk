@@ -261,7 +261,7 @@ export function localFunctions(root: string, state: SandboxState) {
       });
 
       const logs: unknown[] = [];
-      const host = createFunctionHost(state, toListedFunction(fn), who, logs);
+      const host = createFunctionHost(state, fn, who, logs);
       const finalizeBase = (): MaypopExecutionRecord => ({
         ...baseRecord(),
         logs,

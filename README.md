@@ -252,7 +252,8 @@ read-only or non-data capabilities through the account authenticated by
 ```
 
 `ai` includes chat completions, streaming, decisions (typed classification,
-routing, gating, and scoring on TypeSafe's Jev model), images, video, audio,
+routing, gating, and scoring on Google's Gemini Decision model, over text,
+images, or video), images, video, audio,
 transcription, and `maypop.agent` (the development host serves its lazy browser
 chunk). These calls use the selected account's real allowance and can consume
 credits. `members` reads the real app roster, `link` enables server-side URL

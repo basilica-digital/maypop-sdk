@@ -7,6 +7,7 @@ import {
   type SandboxMember,
   type SandboxRole,
 } from "./development.js";
+import type { FeedData } from "./feed-cards.js";
 import { HttpError } from "./http.js";
 import { validateKvPolicy } from "./kv-policy.js";
 import {
@@ -364,6 +365,17 @@ export async function openSandboxState(
       notifySubscriptionsPath,
       notifySubscriptionsData as NotifySubscriptionsData,
     );
+    const feedPath = join(localDirectory, "feed.json");
+    const feedData = await readJson<Partial<FeedData>>(feedPath, {
+      schemaVersion: 1,
+      cards: [],
+    });
+    if (feedData.schemaVersion != null && feedData.schemaVersion !== 1) {
+      throw new Error(`Unsupported Maypop feed schema version in ${feedPath}.`);
+    }
+    feedData.schemaVersion = 1;
+    feedData.cards ??= [];
+    const feed = new JsonStore(feedPath, feedData as FeedData);
     const pending = new Map<
       string,
       { mimeType: string | null; size: number }
@@ -457,6 +469,7 @@ export async function openSandboxState(
       drive,
       notifications,
       notifySubscriptions,
+      feed,
       pending,
       pokeClients,
       remoteControllers,

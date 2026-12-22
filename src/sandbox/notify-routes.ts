@@ -37,7 +37,7 @@ export function validTopic(topic: unknown): topic is string {
   );
 }
 
-function validAppPath(path: string): boolean {
+export function validAppPath(path: string): boolean {
   if (!path.startsWith("/") || path.length < 2) return false;
   const second = path[1];
   if (second === "/" || second === "\\") return false;

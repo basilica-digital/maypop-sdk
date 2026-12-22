@@ -2,8 +2,9 @@ import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { MaypopFunction } from "../index.js";
 import { paginateDriveFiles } from "./drive-routes.js";
+import { postFeedCard, removeFeedCard } from "./feed-cards.js";
+import type { LocalFunctionDefinition } from "./function-config.js";
 import { validateCid, validateDriveName } from "./http.js";
 import { kvPolicyAllows } from "./kv-policy.js";
 import {
@@ -75,7 +76,7 @@ export function callerPersona(state: SandboxState) {
 
 export function createFunctionHost(
   state: SandboxState,
-  config: MaypopFunction,
+  config: LocalFunctionDefinition,
   who: ReturnType<typeof callerPersona>,
   logs: unknown[],
 ) {
@@ -367,6 +368,12 @@ export function createFunctionHost(
         await unsubscribeUserTopic(state, target, topic);
         return { subscribed: false, topic };
       }
+      case "feed-post":
+        if (!config.feed) throw new Error("feed permission denied");
+        return postFeedCard(state, rawArgs, config.name);
+      case "feed-remove":
+        if (!config.feed) throw new Error("feed permission denied");
+        return removeFeedCard(state, rawArgs);
       case "log": {
         const serialized = JSON.stringify(args);
         if (

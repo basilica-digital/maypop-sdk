@@ -15,6 +15,7 @@ import {
   type Decision,
   drive,
   emit,
+  feed,
   kv,
   log,
   members,
@@ -173,7 +174,19 @@ function guestHandler(input: { key: string }): Decision<{ count: number }> {
   notify.send({ all: false, title: "Invalid" });
   // @ts-expect-error legacy to field is not accepted by guest notify.send.
   notify.send({ to: subs, title: "Invalid" });
+  const posted = feed.post({
+    key: "poll/1",
+    title: "Lunch?",
+    path: "/polls/1",
+  });
+  const replaced: boolean = posted.replaced;
+  const removed: boolean = feed.remove("poll/1").removed;
+  // @ts-expect-error feed cards take no buttons.
+  feed.post({ key: "poll/1", title: "Lunch?", actions: [] });
   void [
+    posted.id,
+    replaced,
+    removed,
     viaAccess,
     isAdmin,
     viaRoles,

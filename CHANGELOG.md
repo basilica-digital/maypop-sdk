@@ -5,6 +5,19 @@ All notable changes to the Maypop SDK are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/).
 
+## 1.13.0 - 2026-12-22
+
+### Changed
+
+- The `maypop.ai.decide` types and docs describe `video_url` parts in `state` (inline base64 mp4, mpeg, mov or webm) and the 24 MiB request limit.
+- The Made with Maypop badge draws the refined Maypop mark, with finer dots.
+
+### Fixed
+
+- The local sandbox and app shell now let interactive apps request pointer lock.
+- Standalone apps now bypass the cache worker for `/_maypop/*` navigation callbacks, resolve `maypop.signOut()` immediately after a session is revoked, and close the KV poke stream before sign-out so no stale pull fires.
+- Drive writes and saved-data refusals now say when the app's storage is full, using the server's message when it sends one.
+
 ## 1.12.1 - 2026-12-17
 
 ### Fixed

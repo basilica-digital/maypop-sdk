@@ -385,6 +385,15 @@ test("bundled guest SDK executes end-to-end while timeouts and unsupported v2 op
               "export const call = (op, args) => globalThis.__maypopCall(op, args);",
             loader: "js",
           }));
+          build.onResolve({ filter: /^maypop:baas\/feed@0\.1\.0$/ }, () => ({
+            path: "feed",
+            namespace: "maypop-feed",
+          }));
+          build.onLoad({ filter: /.*/, namespace: "maypop-feed" }, () => ({
+            contents:
+              "export const call = (op, args) => globalThis.__maypopFeedCall(op, args);",
+            loader: "js",
+          }));
         },
       },
     ],

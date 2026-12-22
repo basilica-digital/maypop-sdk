@@ -291,7 +291,13 @@ interface MaypopAiTranscriptionRequest {
  * What a decision is made about: everything the decision model may look at.
  * Plain text, or a JSON object/array — pass structured state as-is (the user's
  * message plus the current screen, a draft the model wrote, the arguments of a
- * tool call) rather than flattening it into prose. Up to ~32k tokens.
+ * tool call) rather than flattening it into prose. Up to ~250k tokens.
+ *
+ * To decide about media, pass an array mixing text and parts:
+ * `{ type: "image_url", image_url: { url } }` or
+ * `{ type: "video_url", video_url: { url: "data:video/mp4;base64,..." } }`.
+ * A video must be an inline base64 data URL (mp4, mpeg, mov or webm), and the
+ * whole request must stay under 24 MiB.
  */
 type MaypopAiDecisionState = string | Record<string, unknown> | unknown[];
 

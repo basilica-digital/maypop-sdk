@@ -113,7 +113,7 @@ test("decide() posts the body verbatim to /app-api/ai/decisions with the session
   init("identity:read kv:read ai:use");
   const answer = {
     id: "gen-dec-1",
-    model: "typesafe/jev-1.13",
+    model: "google/gemini-decision-2",
     answers: { destructive: { type: "noul", noul: 0.91 } },
     usage: { input_tokens: 120, output_tokens: 10, cost: 0.000005 },
   };

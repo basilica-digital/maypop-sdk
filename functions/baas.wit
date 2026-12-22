@@ -35,7 +35,17 @@ interface host {
   call: func(op: operation, args: string) -> result<string, string>;
 }
 
+interface feed {
+  enum operation {
+    post,
+    remove,
+  }
+
+  call: func(op: operation, args: string) -> result<string, string>;
+}
+
 world backend-function {
   import host;
+  import feed;
   export handle: func(input: string) -> string;
 }

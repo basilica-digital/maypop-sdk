@@ -27,6 +27,7 @@ type ManifestEntry = {
   roles?: MaypopFunctionRole[];
   elevated?: boolean;
   notify?: boolean;
+  feed?: boolean;
   timeout_ms?: number;
   timeoutMs?: number;
   fuel?: number;
@@ -41,6 +42,7 @@ type Manifest = {
 };
 
 export type LocalFunctionDefinition = MaypopFunction & {
+  feed: boolean;
   timeoutMs: number;
   fuel: number;
   quotaScope: QuotaScope;
@@ -99,6 +101,7 @@ export async function loadManifestFunctions(
         roles,
         elevated: def.elevated ?? false,
         notify: def.notify ?? false,
+        feed: def.feed ?? false,
         timeoutMs,
         fuel,
         quotaScope,

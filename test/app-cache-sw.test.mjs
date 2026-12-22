@@ -166,12 +166,56 @@ function startWorker({
     return clientId;
   }
 
+  async function install({ supportRoutes = true } = {}) {
+    const pending = [];
+    const routes = [];
+    const event = {
+      waitUntil: (work) => pending.push(work),
+    };
+    if (supportRoutes) {
+      event.addRoutes = async (rules) => {
+        const list = Array.isArray(rules) ? rules : [rules];
+        routes.push(...structuredClone(list));
+      };
+    }
+    handlers.install(event);
+    await Promise.all(pending);
+    return routes;
+  }
+
   async function activate() {
     const pending = [];
     handlers.activate({
       waitUntil: (work) => pending.push(work),
     });
     await Promise.all(pending);
+  }
+
+  async function navigatePath(path, paths = [], options = {}) {
+    const clientId = `page-${++pages}`;
+    nextDocument = entryHtml(paths);
+    const request = {
+      url: new URL(path, ORIGIN).href,
+      method: "GET",
+      mode: "navigate",
+      headers: new Headers(),
+    };
+    const headers = {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": documentCacheControl,
+    };
+    const preloadResponse =
+      options.preload || navigationPreload
+        ? Promise.resolve(
+            options.preloadResponse ?? new Response(nextDocument, { headers }),
+          )
+        : undefined;
+    const response = await dispatch(request, {
+      resultingClientId: clientId,
+      preloadResponse,
+    });
+    lastDocument = (await response?.text()) ?? "";
+    return { clientId, response };
   }
 
   const open = (path, clientId, init = {}) =>
@@ -183,8 +227,10 @@ function startWorker({
     now += ms;
   };
   return {
+    install,
     activate,
     navigate,
+    navigatePath,
     open,
     network,
     cachedCount,
@@ -355,4 +401,38 @@ test("an overlapping hit and miss keep the cache at its bound", async () => {
     worker.open(files[48], page),
   ]);
   assert.equal(worker.cachedCount(), 48);
+});
+
+test("platform routes bypass the worker via static routing without double fetching", async () => {
+  const worker = startWorker();
+  const routes = await worker.install();
+  assert.deepEqual(routes, [
+    {
+      condition: { urlPattern: { pathname: "/_maypop/*" } },
+      source: "network",
+    },
+    {
+      condition: { urlPattern: { pathname: "/__app/*/_maypop/*" } },
+      source: "network",
+    },
+  ]);
+
+  await worker.activate();
+  for (const path of [
+    "/_maypop/auth/callback?code=once&state=123",
+    "/_maypop/checkout/return?status=ok&state=123",
+    "/__app/notes/_maypop/mcp-connect/return?state=123",
+  ]) {
+    const { clientId } = await worker.navigatePath(path, ["/app.js?v=cid-1"]);
+    assert.equal(
+      worker.navigateFetches,
+      0,
+      `preload satisfies ${path} without a duplicate worker fetch`,
+    );
+    assert.equal(
+      await worker.open("/app.js?v=cid-1", clientId),
+      undefined,
+      `platform route ${path} does not admit bundle files into cache`,
+    );
+  }
 });

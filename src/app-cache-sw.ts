@@ -37,6 +37,7 @@ const BUNDLE_CACHE_NAME = `${CACHE_NAME_PREFIX}bundles-v1`;
 const CURRENT_CACHES = new Set([CACHE_NAME, BUNDLE_CACHE_NAME]);
 const BUNDLE_CACHE_MAX = 48;
 const UPLOAD_PATH = /^\/_upload\/([^/]+)$/;
+const MAYPOP_ROUTE_PATH = /^\/(?:__app\/[^/]+\/)?_maypop\//;
 const BUNDLE_ASSET_PATH = /\.(?:m?js|css)$/i;
 const ADMITTED_DOCUMENTS_MAX = 16;
 // INTENT(an open document's admission lapses after the host's freshness window): the host lets open files go stale for at most 60 seconds.
@@ -53,7 +54,26 @@ let config = null;
 // concurrent fetches from the same client share one round trip.
 const configRequests = new Map();
 
-self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("install", (event) => {
+  if (typeof event.addRoutes === "function") {
+    // INTENT(platform routes bypass the worker via static routing without double fetching): Chrome's navigation preload is skipped for single-use auth and checkout callbacks.
+    event.waitUntil(
+      Promise.resolve(
+        event.addRoutes([
+          {
+            condition: { urlPattern: { pathname: "/_maypop/*" } },
+            source: "network",
+          },
+          {
+            condition: { urlPattern: { pathname: "/__app/*/_maypop/*" } },
+            source: "network",
+          },
+        ]),
+      ).catch(() => {}),
+    );
+  }
+  self.skipWaiting();
+});
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
@@ -195,11 +215,16 @@ function versionedUrlsIn(html, base) {
   return urls;
 }
 
+async function passThroughNavigation(event) {
+  return (
+    (await Promise.resolve(event.preloadResponse).catch(() => undefined)) ??
+    (await fetch(event.request))
+  );
+}
+
 async function handleDocument(event) {
   // INTENT(a private document is the browser preload, not a worker refetch): the worker's own fetch omits the partitioned asset cookie.
-  const response =
-    (await Promise.resolve(event.preloadResponse).catch(() => undefined)) ??
-    (await fetch(event.request));
+  const response = await passThroughNavigation(event);
   const clientId = event.resultingClientId;
   if (clientId && isPublicEntryDocument(response)) {
     const base = response.url || event.request.url;
@@ -298,7 +323,11 @@ self.addEventListener("fetch", (event) => {
   }
   if (event.request.mode === "navigate") {
     if (url.origin === self.location.origin) {
-      event.respondWith(handleDocument(event));
+      event.respondWith(
+        MAYPOP_ROUTE_PATH.test(url.pathname)
+          ? passThroughNavigation(event)
+          : handleDocument(event),
+      );
     }
     return;
   }

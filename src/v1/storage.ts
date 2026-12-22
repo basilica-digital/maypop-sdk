@@ -29,9 +29,9 @@ export interface MaypopWriteRefusal {
   /**
    * `"not-allowed"`: the app's saved-data policy does not let this viewer make
    * the write. `"invalid"`: the key or value can't be stored, for example
-   * because it is too large.
+   * because it is too large. `"storage-full"`: the app's storage is full.
    */
-  reason: "not-allowed" | "invalid";
+  reason: "not-allowed" | "invalid" | "storage-full";
 }
 
 /**

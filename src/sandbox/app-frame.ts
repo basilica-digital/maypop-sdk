@@ -93,7 +93,7 @@ export function sandboxHtml(
     <iframe
       id="app"
       title="App"
-      sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-popups-to-escape-sandbox allow-downloads"
+      sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-popups-to-escape-sandbox allow-downloads allow-pointer-lock"
       allow="${APP_FRAME_ALLOW}"
     ></iframe>
     <a id="badge" href="/_maypop/notifications" target="_blank" rel="noreferrer">Maypop development</a>

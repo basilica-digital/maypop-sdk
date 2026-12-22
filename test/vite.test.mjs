@@ -45,6 +45,10 @@ test("the Vite plugin hosts and persists sandbox KV and Drive", async () => {
     // refuses are refused for the whole document too.
     const frameAllow = (html) => html.match(/\ballow="([^"]*)"/)?.[1];
     const shellHtml = await readFile(join(process.cwd(), "shell.html"), "utf8");
+    for (const html of [hostHtml, shellHtml]) {
+      const sandbox = html.match(/\bsandbox="([^"]*)"/)?.[1];
+      assert.ok(sandbox?.split(/\s+/).includes("allow-pointer-lock"));
+    }
     assert.ok(frameAllow(shellHtml));
     assert.equal(frameAllow(hostHtml), frameAllow(shellHtml));
     assert.equal(

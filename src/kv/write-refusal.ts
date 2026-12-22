@@ -1,4 +1,4 @@
-export type RefusalReason = "not-allowed" | "invalid";
+export type RefusalReason = "not-allowed" | "invalid" | "storage-full";
 
 export type WriteActor = "person" | "app";
 
@@ -37,6 +37,7 @@ export function mutationKey(m: { clientID: string; id: number }): string {
 const REASONS = new Map<unknown, RefusalReason>([
   ["not_allowed", "not-allowed"],
   ["invalid", "invalid"],
+  ["storage_quota_exceeded", "storage-full"],
 ]);
 
 export function refusedMutations(
@@ -72,17 +73,22 @@ const COPY: Record<string, Record<RefusalReason | "dismiss", string>> = {
     "not-allowed":
       "Your change wasn’t saved. You don’t have permission to make it.",
     invalid: "Your change wasn’t saved. This app couldn’t accept it.",
+    "storage-full": "Your change wasn’t saved. This app’s storage is full.",
     dismiss: "Dismiss",
   },
   es: {
     "not-allowed": "Tu cambio no se guardó. No tienes permiso para hacerlo.",
     invalid: "Tu cambio no se guardó. Esta app no pudo aceptarlo.",
+    "storage-full":
+      "Tu cambio no se guardó. El almacenamiento de esta app está lleno.",
     dismiss: "Descartar",
   },
   pt: {
     "not-allowed":
       "Sua alteração não foi salva. Você não tem permissão para fazê-la.",
     invalid: "Sua alteração não foi salva. Este app não pôde aceitá-la.",
+    "storage-full":
+      "Sua alteração não foi salva. O armazenamento deste app está cheio.",
     dismiss: "Dispensar",
   },
 };

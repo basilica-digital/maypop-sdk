@@ -30,3 +30,8 @@ declare module "maypop:baas/host@0.1.0" {
     | "notify-unsubscribe"
     | "log";
 }
+
+declare module "maypop:baas/feed@0.1.0" {
+  export function call(op: Operation, args: string): string;
+  export type Operation = "post" | "remove";
+}

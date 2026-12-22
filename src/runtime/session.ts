@@ -168,11 +168,12 @@
     } catch {}
   };
 
-  function finishPendingSignOut(error) {
+  function finishPendingSignOut(error, reconnect = true) {
     if (signOutState.status !== "pending") return;
     const { settle, timer } = signOutState;
     signOutState = { status: "idle" };
     clearTimeout(timer);
+    if (reconnect) resumeKvPoke();
     settle(error);
   }
 
@@ -296,16 +297,19 @@
       }, 10000);
       const signOutId = ++signOutSequence;
       signOutState = { status: "pending", promise, settle, timer, signOutId };
+      pauseKvPoke();
       port.postMessage({ type: "maypop:sign-out", signOutId });
       return promise;
     }
     if (standalone.status !== "active") return Promise.resolve();
+    pauseKvPoke();
     const promise = signOutDirect().finally(() => {
       if (
         signOutState.status === "direct" &&
         signOutState.promise === promise
       ) {
         signOutState = { status: "idle" };
+        resumeKvPoke();
       }
     });
     signOutState = { status: "direct", promise };
@@ -449,7 +453,7 @@
     }
     generation++;
     const reinit = boot.status === "ready" || port !== null;
-    finishPendingSignOut(err("maypop/error", "session replaced"));
+    finishPendingSignOut(err("maypop/error", "session replaced"), false);
     const prevMode = reinit ? mode() : null;
     if (port) {
       port.close();
@@ -485,7 +489,8 @@
         if (matches)
           finishPendingSignOut(err("maypop/error", "sign-out failed"));
       } else if (msg.type === "maypop:token") {
-        if (!token || (pending.status === "pending" && !matches)) return;
+        if ((!token && !matches) || (pending.status === "pending" && !matches))
+          return;
         updateSession(msg, msg.me, msg.signInRequired).then(
           () => {
             if (matches && pending === signOutState) finishPendingSignOut();
@@ -496,8 +501,7 @@
           },
         );
       } else if (msg.type === "maypop:revoked") {
-        if (!token) return;
-        revokeSession();
+        if (token) revokeSession();
         finishPendingSignOut(
           matches ? undefined : err("maypop/revoked", "session revoked"),
         );
@@ -968,7 +972,8 @@
     if (code === "storage_quota_exceeded") {
       return err(
         "maypop/storage-full",
-        "This app's storage is full — free up space or upgrade your plan.",
+        detail ||
+          "This app's storage is full — free up space or upgrade your plan.",
       );
     }
     if (code === "sandbox_capability_unavailable") {

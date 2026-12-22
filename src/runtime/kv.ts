@@ -13,6 +13,8 @@
 
   const {
     retireKv,
+    pausePoke: pauseKvPoke,
+    resumePoke: resumeKvPoke,
     resumeSubscriptions: resumeKvSubscriptions,
     ...kv
   } = (() => {
@@ -95,12 +97,20 @@
       };
     }
 
-    function retireKv() {
-      clearPreviewFiles();
-      epoch++;
+    function pausePoke() {
       clearTimeout(reconnect);
       es?.close();
       es = null;
+    }
+
+    function resumePoke() {
+      if ((engine || engineReady) && !es && can("kv:read")) connectPoke();
+    }
+
+    function retireKv() {
+      clearPreviewFiles();
+      epoch++;
+      pausePoke();
       void engine?.close?.();
       engine = null;
       engineReady = null;
@@ -117,7 +127,12 @@
     }
 
     function connectPoke() {
-      if (!token || context?.kvPullIntervalMs != null) return;
+      if (
+        !token ||
+        signOutState.status !== "idle" ||
+        context?.kvPullIntervalMs != null
+      )
+        return;
       es?.close();
       es = new EventSource(
         context.apiBase +
@@ -141,6 +156,7 @@
         if (es !== stream) return;
         es?.close();
         es = null;
+        if (signOutState.status !== "idle") return;
         // Reauthorization can intentionally close a stream when its policy
         // view changes. Pull before reconnecting so contractions clear rows
         // even when the replacement stream is not permitted.
@@ -241,6 +257,8 @@
 
     return {
       retireKv,
+      pausePoke,
+      resumePoke,
       resumeSubscriptions,
       async start() {
         if (!can("kv:read")) return; // app without a store / scope
