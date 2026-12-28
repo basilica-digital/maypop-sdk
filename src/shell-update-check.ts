@@ -3,7 +3,12 @@
  * The shell's "new version available" banner: polls the app's revision and
  * offers a reload when the published content changes.
  */
-export function watchForAppUpdates({ appPath, frame, iframeSrcForRevision }) {
+export function watchForAppUpdates({
+  appPath,
+  frame,
+  iframeSrcForRevision,
+  whenSaved,
+}) {
   // Mirrors the group app viewer's "new version available" toast, without
   // Replicache: poll /_maypop/revision for the publication's contentCid and
   // prompt the user to reload when it moves. Same schedule shape as the main
@@ -90,18 +95,20 @@ export function watchForAppUpdates({ appPath, frame, iframeSrcForRevision }) {
     window.setTimeout(() => void checkForAppUpdate(), 5_000);
   }
 
+  function applyUpdate() {
+    const cid = latestContentCid;
+    if (cid && frame) {
+      committedContentCid = cid;
+      latestContentCid = null;
+      if (updateEl) updateEl.hidden = true;
+      frame.src = iframeSrcForRevision(cid);
+      return;
+    }
+    window.location.reload();
+  }
+
   if (updateBtn) {
-    updateBtn.addEventListener("click", () => {
-      const cid = latestContentCid;
-      if (cid && frame) {
-        committedContentCid = cid;
-        latestContentCid = null;
-        if (updateEl) updateEl.hidden = true;
-        frame.src = iframeSrcForRevision(cid);
-        return;
-      }
-      window.location.reload();
-    });
+    updateBtn.addEventListener("click", () => whenSaved(applyUpdate));
   }
   if (updateDismiss) {
     updateDismiss.addEventListener("click", dismissUpdateBanner);
@@ -112,5 +119,5 @@ export function watchForAppUpdates({ appPath, frame, iframeSrcForRevision }) {
     committedContentCid = cid;
   }
 
-  return { startUpdateCheck, loadedRevision };
+  return { startUpdateCheck, loadedRevision, checkForAppUpdate };
 }

@@ -84,8 +84,11 @@ class FakeNode {
   addEventListener(type, listener) {
     this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
   }
+  dispatch(type, event = {}) {
+    for (const listener of this.listeners.get(type) ?? []) listener(event);
+  }
   click(event = {}) {
-    for (const listener of this.listeners.get("click") ?? []) listener(event);
+    this.dispatch("click", event);
   }
   find(predicate) {
     for (const child of this.childNodes) {

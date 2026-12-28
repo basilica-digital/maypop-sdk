@@ -103,9 +103,7 @@
     });
   }
 
-  // maypop.share({ path, title? }) — HOST action: open a Maypop share card
-  // with a copyable deep link to `path`. Same port/timeout pattern as
-  // openGroupSettings(). The host resolves the link audience and does the copy.
+  // INTENT(a share carries its title and text to the host): the host builds the link and opens its Share card.
   const SHARE_TIMEOUT_MS = 10_000;
 
   async function share(opts) {
@@ -120,11 +118,19 @@
       typeof opts.title === "string" && opts.title.trim()
         ? opts.title.trim()
         : undefined;
+    const text =
+      typeof opts.text === "string" && opts.text.trim()
+        ? opts.text.trim()
+        : undefined;
     if (!port && standalone.status === "active") {
       const url = surfaceUrl(
         `${hasWebOrigin() ? location.origin : ""}${appMount()}/#${opts.path}`,
       );
-      const shareData = title ? { title, url } : { url };
+      const shareData = {
+        ...(title && { title }),
+        ...(text && { text }),
+        url,
+      };
       if (
         typeof navigator !== "undefined" &&
         typeof navigator?.share === "function"
@@ -178,6 +184,7 @@
           id: reqId,
           path: opts.path,
           title,
+          text,
         });
       } catch (e) {
         clearTimeout(timer);

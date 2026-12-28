@@ -9,7 +9,7 @@ export interface WriteRefusal {
   reason: RefusalReason;
 }
 
-interface PushedMutation {
+export interface PushedMutation {
   clientID: string;
   id: number;
   name: string;
@@ -28,6 +28,11 @@ type SentArgs = { key: string; value?: unknown; actor?: WriteActor };
 export function withoutActor<M extends PushedMutation>(mutation: M): M {
   const { actor: _, ...args } = mutation.args as SentArgs;
   return { ...mutation, args };
+}
+
+export function sentWrite({ args }: PushedMutation) {
+  const { key, value, actor = "person" } = args as SentArgs;
+  return { key, value, actor };
 }
 
 export function mutationKey(m: { clientID: string; id: number }): string {
@@ -50,7 +55,7 @@ export function refusedMutations(
     const { clientID, id } = mutation;
     const entry = rejected.find((r) => r?.clientID === clientID && r.id === id);
     if (!entry) return [];
-    const { key, value, actor = "person" } = mutation.args as SentArgs;
+    const { key, value, actor } = sentWrite(mutation);
     const action = mutation.name === "del" ? "delete" : "set";
     return [
       {

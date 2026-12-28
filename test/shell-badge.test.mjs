@@ -9,6 +9,7 @@ const BADGE_JS = await readFile(
   new URL("../dist/maypop-badge.js", import.meta.url),
   "utf8",
 );
+const CLEAN_HREF = "https://app.maypop.ai/app/tide-pools";
 const HREF =
   "https://app.maypop.ai/app/tide-pools?from=badge&utm_source=maypop_badge&utm_medium=published_app&utm_campaign=made_with_maypop&utm_content=tide-pools";
 
@@ -74,13 +75,13 @@ function click(link, modifiers = {}) {
   return event;
 }
 
-test("a published app's own tab links to the same app inside Maypop with its attribution", () => {
+test("a published app's own tab links to the same app inside Maypop without tracking in the address", () => {
   const page = appPage();
   const host = page.badge();
   assert.ok(host);
   assert.equal(host.shadowMode, "closed");
   const { link } = badgeParts(host);
-  assert.equal(link.href, HREF);
+  assert.equal(link.href, CLEAN_HREF);
   assert.equal(link.target, undefined);
   assert.match(link.allText, /Made with Maypop/);
 });
@@ -115,18 +116,23 @@ test("a page still here after the badge's navigation was cancelled comes back on
   }
 });
 
-test("a modified or middle click opens Maypop in the browser's own new tab", () => {
+test("a modified or middle click opens Maypop in the browser's own new tab with its attribution", () => {
   const page = appPage();
   const { link, frame } = badgeParts(page.badge());
   for (const modifiers of [
     { metaKey: true },
     { ctrlKey: true },
     { shiftKey: true },
-    { button: 1 },
   ]) {
     assert.equal(click(link, modifiers).defaultPrevented, false);
+    assert.equal(link.href, HREF);
+    page.runTimers();
+    assert.equal(link.href, CLEAN_HREF);
   }
+  link.dispatch("auxclick", { button: 1 });
+  assert.equal(link.href, HREF);
   page.runTimers();
+  assert.equal(link.href, CLEAN_HREF);
   assert.deepEqual(page.visits, []);
   assert.doesNotMatch(frame.className, /leaving/);
 });

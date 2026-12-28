@@ -28,6 +28,7 @@ function appPage(t) {
 
 function refusingQuota(t) {
   const acks = {};
+  const server = { full: true };
   t.mock.method(globalThis, "fetch", async (url, options) => {
     const body = JSON.parse(options.body);
     if (url.endsWith("/pull")) {
@@ -38,7 +39,7 @@ function refusingQuota(t) {
       });
     }
     const rejected = body.mutations
-      .filter(({ clientID, id }) => id > (acks[clientID] ?? 0))
+      .filter(({ clientID, id }) => server.full && id > (acks[clientID] ?? 0))
       .map(({ clientID, id }) => ({
         clientID,
         id,
@@ -47,6 +48,7 @@ function refusingQuota(t) {
     for (const { clientID, id } of body.mutations) acks[clientID] = id;
     return Response.json({ rejected });
   });
+  return server;
 }
 
 async function until(predicate, what) {
@@ -56,6 +58,31 @@ async function until(predicate, what) {
   }
   assert.fail(`timed out waiting for ${what}`);
 }
+
+test("a refused write reports refused, not synced, until the next write uploads", async (t) => {
+  const server = refusingQuota(t);
+  appPage(t);
+  const statuses = [];
+  const engine = createKvEngine({
+    dbName: t.name,
+    apiBase: "https://api.example",
+    getToken: () => "test",
+    refreshToken: async () => {},
+    getMemberId: () => "member",
+    onSyncStatus: (status) => statuses.push(status),
+  });
+  t.after(() => engine.close());
+
+  await engine.set("household/1", "too big", "person");
+  await until(() => statuses.at(-1) === "refused", "the refused status");
+  await delay(50);
+  assert.equal(statuses.at(-1), "refused");
+  assert.ok(!statuses.includes("synced"), statuses.join());
+
+  server.full = false;
+  await engine.set("household/1", "small", "person");
+  await until(() => statuses.at(-1) === "synced", "the synced status");
+});
 
 test("a storage_quota_exceeded KV rejection reaches writerefused as storage-full with localized copy", async (t) => {
   refusingQuota(t);

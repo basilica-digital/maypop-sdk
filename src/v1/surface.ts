@@ -85,17 +85,64 @@ interface MaypopLink {
 
 // #endregion capability:link
 
+// #region capability:haptics
+
+/** Weight or feel of a {@link MaypopHaptics.impact}. */
+export type MaypopHapticImpact =
+  | "light"
+  | "medium"
+  | "heavy"
+  | "rigid"
+  | "soft";
+
+/** Outcome a {@link MaypopHaptics.notification} signals. */
+export type MaypopHapticNotification = "success" | "warning" | "error";
+
+/**
+ * Short tactile feedback for key moments.
+ *
+ * In Maypop's iPhone and Android apps these play the device's own haptics. In
+ * a browser they fall back to a short vibration where the browser supports it
+ * (such as Chrome on Android) and do nothing elsewhere, including Safari on
+ * iPhone and desktop browsers.
+ *
+ * Every call returns at once and never throws: it is ignored before
+ * `ready()`, on a device without haptics, while the app is not on screen, and
+ * until about 50 ms after the previous haptic ends. Never make a haptic the
+ * only feedback, and don't fire one every frame, on scroll or on every tap.
+ *
+ * ```js
+ * maypop.haptics.impact("light"); // a piece snaps into place
+ * maypop.haptics.notification("success"); // the level is won
+ * ```
+ */
+export interface MaypopHaptics {
+  /** A single tap, for something landing, snapping or colliding. Defaults to `"medium"`. */
+  impact(style?: MaypopHapticImpact): void;
+  /** A faint tick, for moving between choices in a picker or slider. */
+  selection(): void;
+  /** A distinct pattern for how an action turned out. */
+  notification(type: MaypopHapticNotification): void;
+}
+
+// #endregion capability:haptics
+
 // #region capability:functions
 
 /** Runtime kind of a deployed server function. */
 export type MaypopFunctionKind = "js" | "wasm";
 
-/** Who may invoke a server function before role filtering. */
+/**
+ * Who may invoke a server function before role filtering. `"member"` refuses
+ * someone who only opened a public app's link, even signed in; `"signed_in"`
+ * accepts them. `"any"` also accepts signed-out visitors.
+ */
 export type MaypopFunctionAccess =
   | "none"
   | "owner"
   | "admin"
   | "member"
+  | "signed_in"
   | "any";
 
 /** App role accepted in a server function's optional role allow-list. */
@@ -545,17 +592,26 @@ interface Maypop {
 
   // #region capability:share
   /**
-   * Open a Maypop share card holding the {@link MaypopLink.to} link for
-   * `path`, a site-relative deep path (e.g. `"/item/42"`). Use it when you
-   * want Maypop's card; to copy or share the link from your own UI, call
-   * `maypop.link.to(path)` instead. Resolves once the card is shown.
+   * Open Maypop's Share card with the {@link MaypopLink.to} link for `path`,
+   * a site-relative deep path (e.g. `"/item/42"`), and an optional `title` and
+   * `text` to send with it. The person can send it to a Maypop chat, copy the
+   * link, or go on to the device's share sheet. On the app's own public
+   * address there is no card: the browser's share sheet opens, or the link is
+   * copied, so call this from a tap or click. To copy or share the link from
+   * your own UI, call `maypop.link.to(path)` instead. Resolves once Maypop has
+   * taken the request, whether or not the person goes on to share.
    *
    * Rejects with `maypop/invalid-path` for an invalid `path`, or with
    * `maypop/share-unavailable` and a message written for end users when this
    * surface can't share (show it directly — a toast is ideal).
    */
-  share(opts: { path: string; title?: string }): Promise<void>;
+  share(opts: { path: string; title?: string; text?: string }): Promise<void>;
   // #endregion capability:share
+
+  // #region capability:haptics
+  /** Short tactile feedback for key moments. Never throws. See {@link MaypopHaptics}. */
+  readonly haptics: MaypopHaptics;
+  // #endregion capability:haptics
 
   // #region capability:notify
   /**

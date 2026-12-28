@@ -33,6 +33,7 @@ export const JOINED = {
     "src/runtime/kv.ts", // kv engine and the app cache worker
     "src/runtime/drive.ts", // drive files and the image cache
     "src/runtime/members.ts", // members, group, navigation and sharing
+    "src/runtime/haptics.ts",
     "src/runtime/rooms.ts", // multiplayer rooms
     "src/runtime/p2p.ts", // multiplayer peer-to-peer sessions
     "src/runtime/ai.ts", // ai and mcp

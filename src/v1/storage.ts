@@ -28,8 +28,9 @@ export interface MaypopWriteRefusal {
   value?: unknown;
   /**
    * `"not-allowed"`: the app's saved-data policy does not let this viewer make
-   * the write. `"invalid"`: the key or value can't be stored, for example
-   * because it is too large. `"storage-full"`: the app's storage is full.
+   * the write, or they have no write access to the app. `"invalid"`: the key or
+   * value can't be stored, for example because it is too large.
+   * `"storage-full"`: the app's storage is full.
    */
   reason: "not-allowed" | "invalid" | "storage-full";
 }
@@ -77,6 +78,32 @@ interface MaypopKv {
   set(key: string, value: unknown): Promise<void>;
   /** Delete one key under the same preview and permission rules as `set`. */
   delete(key: string): Promise<void>;
+  /**
+   * Give a new app its starter or sample entries, once. `entries` maps full
+   * keys, each starting with `prefix`, to JSON values.
+   *
+   * This is the only safe way to write entries because a collection is empty.
+   * Don't check `get`, `list` or `subscribe` and then call `set`: on a new
+   * device they are empty until the first sync, so `set` would replace what
+   * people saved.
+   *
+   * `seed` waits for this visit's first sync and does nothing if anything
+   * under `prefix` exists. Maypop then creates each key only if it has never
+   * been written, so entries people changed or deleted stay that way, even
+   * when several people open the app at once. Use fixed keys such as
+   * `plants/sample-1`: random ones would be added again.
+   *
+   * The entries reach `subscribe` once Maypop has saved them. The promise stays
+   * pending while the device can't sync, so don't hold up your first render for
+   * it. Does nothing for a viewer who can't write.
+   *
+   * ```js
+   * void maypop.kv.seed("plants/", {
+   *   "plants/sample-1": { name: "Monstera", sample: true },
+   * });
+   * ```
+   */
+  seed(prefix: string, entries: Record<string, unknown>): Promise<void>;
   /**
    * One-shot snapshot of entries whose key starts with `prefix` (default `""` =
    * every key), sorted by key.

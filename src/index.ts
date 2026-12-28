@@ -32,6 +32,9 @@ export type {
   MaypopFunctionStatsFilter,
   MaypopFunctionUsage,
   MaypopFunctionUsageCounters,
+  MaypopHapticImpact,
+  MaypopHapticNotification,
+  MaypopHaptics,
   MaypopNotify,
 } from "./v1.js";
 

@@ -109,3 +109,42 @@ test("a Drive write refused for a full quota without a server message uses the f
     return true;
   });
 });
+
+for (const [name, body, message] of [
+  [
+    "the server's reason",
+    {
+      error: "Sign in to use this function",
+      code: "function_sign_in_required",
+    },
+    "Sign in to use this function",
+  ],
+  [
+    "a genuine missing scope",
+    { error: "missing scope for notify:send" },
+    "missing scope for notify:send",
+  ],
+  [
+    "neutral text for the generic forbidden code",
+    { error: "forbidden", code: "forbidden" },
+    "You do not have access to this",
+  ],
+  ["neutral text for an empty body", null, "You do not have access to this"],
+]) {
+  test(`a refused function call, notification or streamed chat reports ${name}`, async () => {
+    init("identity:read notify:send ai:use");
+    await maypop.ready();
+    respond = () => new Response(body && JSON.stringify(body), { status: 403 });
+    for (const call of [
+      () => maypop.functions.invoke("score", {}),
+      () => maypop.notify({ to: "all", title: "Hi" }),
+      () =>
+        maypop.ai.chat({
+          messages: [{ role: "user", content: "hi" }],
+          onDelta() {},
+        }),
+    ]) {
+      await assert.rejects(call, { code: "maypop/forbidden", message });
+    }
+  });
+}

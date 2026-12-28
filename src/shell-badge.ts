@@ -173,6 +173,12 @@ function badgeHref(value: unknown): string | null {
   }
 }
 
+function withoutQuery(href: string): string {
+  const url = new URL(href);
+  url.search = "";
+  return url.href;
+}
+
 function hostCss(
   document: Document,
   zIndex: number,
@@ -264,7 +270,16 @@ export function mountMaypopBadge(
   const pill = document.createElement("div");
   pill.className = "pill";
   const link = document.createElement("a");
-  link.href = href;
+  const cleanHref = withoutQuery(href);
+  link.href = cleanHref;
+  // INTENT(a modified or middle click opens Maypop in the browser's own new tab with its attribution): the browser reads the link's address after the click handlers run.
+  const attribute = () => {
+    link.href = href;
+    page.setTimeout(() => {
+      link.href = cleanHref;
+    }, 0);
+  };
+  link.addEventListener("auxclick", attribute);
   link.setAttribute("aria-label", "Made with Maypop");
   link.append(
     text(document, "made", "Made with"),
@@ -292,7 +307,10 @@ export function mountMaypopBadge(
   };
   // INTENT(a plain click on the badge leaves for Maypop in the same tab after the frame closes in): a modified click keeps the browser's own new tab.
   link.addEventListener("click", (event: MouseEvent) => {
-    if (opensElsewhere(event)) return;
+    if (opensElsewhere(event)) {
+      attribute();
+      return;
+    }
     event.preventDefault();
     if (exit.status === "leaving") return;
     if (page.matchMedia?.(REDUCED_MOTION).matches) {

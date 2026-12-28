@@ -139,6 +139,7 @@ await esbuild.build({
   entryPoints: {
     host: join(here, "src/host.ts"),
     "maypop-badge": join(here, "src/badge.ts"),
+    "kv-drain": join(here, "src/kv/drain-page.ts"),
   },
   bundle: true,
   format: "iife",
@@ -149,6 +150,9 @@ await esbuild.build({
   outdir: outDir,
   plugins: [brandSvgPlugin],
 });
+
+if (/<\/script|<!--/i.test(readFileSync(join(outDir, "kv-drain.js"), "utf8")))
+  throw new Error("kv-drain.js cannot be inlined in a <script> element");
 
 const notice = await esbuild.transform(
   `(${readFileSync(join(here, "src/runtime/ai-limit-notice.ts"), "utf8").trim()})`,

@@ -1,3 +1,15 @@
+  function trustedHttpUrl(raw) {
+    if (typeof raw !== "string") return null;
+    try {
+      const url = new URL(raw);
+      return url.protocol === "https:" || url.protocol === "http:"
+        ? url.href
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
   // --------------------------------------------------------------- link ---
   // Server-side link unfurling: hand the backend a URL and get back preview
   // metadata (title, description, a real image, site name, favicon). Apps run
@@ -7,14 +19,6 @@
   // which every session (member or guest) holds.
 
   const link = {
-    /**
-     * The URL that opens this app, or — given a deep `path` like
-     * `"/item/42"` — the URL that opens it on that screen. Synchronous so it
-     * can fill an `href` or go straight to `navigator.clipboard` inside a
-     * click. The host supplies the base on init (`context.appUrl`); the
-     * `launchPath` query is the host's deep-link form, the same one `share()`
-     * and `notify({ path })` produce.
-     */
     to(path) {
       if (!context) {
         throw err("maypop/not-ready", "link.to: await maypop.ready() first");
@@ -52,10 +56,17 @@
     },
   };
 
-  // INTENT(links an app builds on its slug host open it there by its fragment): the app's own host opens a deep path from its fragment, which the runtime reads as `launchPath`; Maypop's page reads the query.
+  // INTENT(links an app builds on its slug host open it there by its fragment): the app's own host opens a deep path from its fragment, which the runtime reads as `launchPath`; Maypop's page reads what follows `/p`. Resolving the path first keeps its dot segments inside the app's address.
   function deepLink(base, path) {
     if (base.origin === location.origin) base.hash = path;
-    else base.searchParams.set("launchPath", path);
+    else {
+      const inner = new URL(path, base.origin);
+      base.pathname = `${base.pathname.replace(/\/$/, "")}/p${inner.pathname}`;
+      base.search = [base.search.slice(1), inner.search.slice(1)]
+        .filter(Boolean)
+        .join("&");
+      base.hash = inner.hash;
+    }
     return base.href;
   }
 
@@ -69,7 +80,7 @@
     }
   }
 
-  // INTENT(an app sharing its own location shares the clean Maypop link): the frame's address carries the host's cache and reload parameters and its document path, none of which open the app for someone else.
+  // INTENT(an app sharing its own location shares the Maypop link with its path in the address): the frame's address carries the host's cache and reload parameters and its document path, none of which open the app for someone else.
   function surfaceUrl(raw) {
     const url = parseUrl(raw, location.href);
     if (!url || !hasWebOrigin() || url.origin !== location.origin) return raw;

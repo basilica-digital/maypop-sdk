@@ -164,6 +164,8 @@
 
     share,
 
+    haptics,
+
     agent,
 
     /**

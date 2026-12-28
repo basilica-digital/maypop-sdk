@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import vm from "node:vm";
 
-// INTENT(links an app builds on its own domain open it on Maypop): an app on its own domain (the native app view, a standalone tab) builds share links with `maypop.link.to()`; without a base from the shell that call fails, and apps fall back to their own `location`.
+// INTENT(links an app builds on its own domain open it on Maypop with the path in the address): an app on its own domain (the native app view, a standalone tab) builds share links with `maypop.link.to()`; without a base from the shell that call fails, and apps fall back to their own `location`.
 
 const HOST_JS = await readFile(
   new URL("../dist/host.js", import.meta.url),
@@ -174,19 +174,23 @@ const inMaypop = (appUrl) => ({
   token: { token: "t", expiresIn: 3600, scopes: "identity:read" },
 });
 
-test("links an app builds on its own domain open it on Maypop", async () => {
+test("links an app builds on its own domain open it on Maypop with the path in the address", async () => {
   const maypop = await appWith(await shellInit());
 
   assert.equal(maypop.link.to(), `https://maypop.example/app/${APP}`);
 
-  const deep = new URL(maypop.link.to("/challenge/7?invite=abc#round-2"));
-  assert.equal(deep.origin, "https://maypop.example");
-  assert.equal(deep.pathname, `/app/${APP}`);
   assert.equal(
-    deep.searchParams.get("launchPath"),
-    "/challenge/7?invite=abc#round-2",
+    maypop.link.to("/challenge/2026-12-22/23745"),
+    `https://maypop.example/app/${APP}/p/challenge/2026-12-22/23745`,
   );
-  assert.doesNotMatch(deep.href, /apps\.maypop/);
+  assert.equal(
+    maypop.link.to("/challenge/7?invite=abc#round-2"),
+    `https://maypop.example/app/${APP}/p/challenge/7?invite=abc#round-2`,
+  );
+  assert.equal(
+    maypop.link.to("/../../../settings"),
+    `https://maypop.example/app/${APP}/p/settings`,
+  );
 });
 
 test("links an app builds on its slug host open it there by its fragment", async () => {
@@ -207,7 +211,7 @@ test("an app on its slug host inside the Maypop phone app links to its Maypop pa
   assert.equal(init.context.appUrl, "https://maypop.example/app/factory");
 });
 
-test("an app sharing its own location shares the clean Maypop link", async () => {
+test("an app sharing its own location shares the Maypop link with its path in the address", async () => {
   const appUrl = "https://maypop.example/app/3d-factory";
   const maypop = await appWith(inMaypop(appUrl), MAYPOP_FRAME);
   assert.equal(maypop.link.to(), appUrl);
@@ -229,11 +233,7 @@ test("an app sharing its own location shares the clean Maypop link", async () =>
   frameAt(`${MAYPOP_FRAME}&seed=42#/level/2`);
   copied.length = 0;
   await navigator.clipboard.writeText(`Beat me! ${location.href}`);
-  const link = new URL(copied[0].slice("Beat me! ".length));
-  assert.equal(link.origin + link.pathname, appUrl);
-  assert.equal(link.searchParams.get("seed"), "42");
-  assert.equal(link.searchParams.get("launchPath"), "/level/2");
-  assert.equal([...link.searchParams.keys()].length, 2);
+  assert.deepEqual(copied, [`Beat me! ${appUrl}/p/level/2?seed=42`]);
 
   const frameOrigin = new URL(MAYPOP_FRAME).origin;
   copied.length = 0;

@@ -6,6 +6,7 @@ import type {
   MaypopFunctionRole,
 } from "../index.js";
 import type { callerPersona } from "./function-host.js";
+import { HttpError } from "./http.js";
 import { jsonContainsNul } from "./notify-routes.js";
 import { readJson } from "./store.js";
 
@@ -114,32 +115,62 @@ export async function loadManifestFunctions(
     );
 }
 
-export function permitsCaller(
+const REFUSALS = {
+  function_forbidden: "You do not have access to this function",
+  function_sign_in_required: "Sign in to use this function",
+  function_members_only: "Only members of this app can use this function",
+  function_role_required: "Your role in this app does not allow this function",
+} as const;
+
+type RefusalCode = keyof typeof REFUSALS;
+
+function refusalCode(
   fn: Pick<MaypopFunction, "access" | "roles">,
   who: ReturnType<typeof callerPersona>,
-): boolean {
-  const isMember = !who.viewer.anonymous;
+): RefusalCode | null {
   let accessOk = false;
+  let refusal: RefusalCode = "function_forbidden";
   switch (fn.access) {
     case "none":
       accessOk = false;
       break;
     case "owner":
-      accessOk = isMember && who.isOwner;
+      accessOk = who.isOwner;
       break;
     case "admin":
-      accessOk = isMember && who.isAdmin;
+      accessOk = who.isAdmin;
       break;
     case "member":
-      accessOk = isMember && who.userId !== null;
+      accessOk = who.isMember;
+      refusal = "function_members_only";
+      break;
+    case "signed_in":
+      accessOk = who.userId !== null;
+      refusal = "function_sign_in_required";
       break;
     case "any":
       accessOk = true;
       break;
   }
-  return (
-    accessOk && (fn.roles.length === 0 || fn.roles.includes(who.viewer.role))
-  );
+  if (!accessOk) return refusal;
+  return fn.roles.length === 0 || fn.roles.includes(who.viewer.role)
+    ? null
+    : "function_role_required";
+}
+
+export function permitsCaller(
+  fn: Pick<MaypopFunction, "access" | "roles">,
+  who: ReturnType<typeof callerPersona>,
+): boolean {
+  return refusalCode(fn, who) === null;
+}
+
+export function requireCaller(
+  fn: Pick<MaypopFunction, "access" | "roles">,
+  who: ReturnType<typeof callerPersona>,
+): void {
+  const code = refusalCode(fn, who);
+  if (code) throw new HttpError(403, REFUSALS[code], code);
 }
 
 function matchesSchemaType(value: unknown, expected: unknown): boolean {

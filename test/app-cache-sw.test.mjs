@@ -47,6 +47,7 @@ function startWorker({
   documentCacheControl = "no-store",
   servedRevision = (url) => url.searchParams.get("v"),
   workerNavigation = "served",
+  uploads = {},
 } = {}) {
   const handlers = {};
   const stores = new Map();
@@ -91,6 +92,7 @@ function startWorker({
     Date: clock,
     caches,
     URL,
+    Headers,
     Request,
     Response,
     MessageChannel,
@@ -98,6 +100,24 @@ function startWorker({
     clearTimeout,
     fetch: async (request) => {
       const url = new URL(request.url ?? request);
+      if (url.pathname.startsWith("/app-api/drive/")) {
+        const cid = decodeURIComponent(
+          url.pathname.slice("/app-api/drive/".length),
+        );
+        return new Response(
+          JSON.stringify({ url: `https://cdn.example/${cid}` }),
+          { headers: { "content-type": "application/json" } },
+        );
+      }
+      if (url.origin === "https://cdn.example") {
+        const cid = url.pathname.slice(1);
+        const fixture = uploads[cid];
+        if (!fixture) return new Response("missing", { status: 404 });
+        return new Response(fixture.body ?? "payload", {
+          status: fixture.status ?? 200,
+          headers: fixture.headers ?? {},
+        });
+      }
       if (request.mode === "navigate") {
         navigateFetches += 1;
         if (workerNavigation === "no-cookie") {
@@ -221,6 +241,23 @@ function startWorker({
   const open = (path, clientId, init = {}) =>
     dispatch(new Request(new URL(path, ORIGIN), init), { clientId });
 
+  const configure = (apiBase, token) => {
+    handlers.message({
+      data: { type: "maypop:config", apiBase, token },
+    });
+  };
+
+  const navigateUpload = (cid, clientId = "page-1") =>
+    dispatch(
+      {
+        url: `${ORIGIN}/_upload/${cid}`,
+        method: "GET",
+        mode: "navigate",
+        headers: new Headers(),
+      },
+      { clientId },
+    );
+
   const bundleCache = () => stores.get(BUNDLE_CACHE);
   const cachedCount = () => bundleCache()?.entries.size ?? 0;
   const advance = (ms) => {
@@ -231,7 +268,10 @@ function startWorker({
     activate,
     navigate,
     navigatePath,
+    navigateUpload,
+    configure,
     open,
+    stores,
     network,
     cachedCount,
     bundleCache,
@@ -435,4 +475,86 @@ test("platform routes bypass the worker via static routing without double fetchi
       `platform route ${path} does not admit bundle files into cache`,
     );
   }
+});
+
+test("upload responses neutralize active content and force attachment on navigate", async () => {
+  const worker = startWorker({
+    uploads: {
+      html: {
+        body: "<script>alert(1)</script>",
+        headers: { "content-type": "text/html; charset=utf-8" },
+      },
+      js: {
+        body: "alert(1)",
+        headers: { "content-type": "application/javascript" },
+      },
+      svg: {
+        body: "<svg xmlns='http://www.w3.org/2000/svg'/>",
+        headers: { "content-type": "image/svg+xml" },
+      },
+      png: {
+        body: "pngbytes",
+        headers: { "content-type": "image/png" },
+      },
+      pdf: {
+        body: "%PDF-1.4",
+        headers: { "content-type": "application/pdf" },
+      },
+    },
+  });
+  worker.configure("https://api.example", "tok-1");
+
+  for (const cid of ["html", "js"]) {
+    const nav = await worker.navigateUpload(cid);
+    assert.equal(nav.headers.get("content-type"), "application/octet-stream");
+    assert.equal(nav.headers.get("content-disposition"), "attachment");
+    assert.equal(nav.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(
+      nav.headers.get("content-security-policy"),
+      "default-src 'none'; sandbox",
+    );
+  }
+
+  const svgSubresource = await worker.open("/_upload/svg", "page-1");
+  assert.equal(svgSubresource.headers.get("content-type"), "image/svg+xml");
+  assert.equal(svgSubresource.headers.get("content-disposition"), "attachment");
+  assert.equal(svgSubresource.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(
+    svgSubresource.headers.get("content-security-policy"),
+    "default-src 'none'; sandbox",
+  );
+
+  const pngSubresource = await worker.open("/_upload/png", "page-1");
+  assert.equal(pngSubresource.headers.get("content-type"), "image/png");
+  assert.equal(pngSubresource.headers.get("content-disposition"), "inline");
+  assert.equal(pngSubresource.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(
+    pngSubresource.headers.get("content-security-policy"),
+    "default-src 'none'; sandbox",
+  );
+
+  const pngNav = await worker.navigateUpload("png");
+  assert.equal(pngNav.headers.get("content-type"), "image/png");
+  assert.equal(pngNav.headers.get("content-disposition"), "attachment");
+  assert.equal(pngNav.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(
+    pngNav.headers.get("content-security-policy"),
+    "default-src 'none'; sandbox",
+  );
+
+  const pdfSubresource = await worker.open("/_upload/pdf", "page-1");
+  assert.equal(pdfSubresource.headers.get("content-type"), "application/pdf");
+  assert.equal(pdfSubresource.headers.get("content-disposition"), "attachment");
+  assert.equal(pdfSubresource.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(
+    pdfSubresource.headers.get("content-security-policy"),
+    "default-src 'none'; sandbox",
+  );
+});
+
+test("activate drops superseded v1 upload cache entries", async () => {
+  const worker = startWorker();
+  worker.stores.set("maypop-app-cache-v1", new FakeCache());
+  await worker.activate();
+  assert.equal(worker.stores.has("maypop-app-cache-v1"), false);
 });

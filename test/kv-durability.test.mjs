@@ -7,10 +7,19 @@ import { createKvEngine } from "../dist/kv-v1.js";
 function offlineApp(t, dbName) {
   t.mock.method(globalThis, "fetch", async (url, options) => {
     const { cookie, mutations } = JSON.parse(options.body);
+    requests.push({ url, authorization: options.headers.Authorization });
     if (url.endsWith("/push")) {
+      await beforeAnswer;
       if (offline) return new Response(null, { status: 503 });
       for (const mutation of mutations) {
-        delivered.set(`${mutation.clientID}:${mutation.id}`, mutation);
+        const id = `${mutation.clientID}:${mutation.id}`;
+        received.push(id);
+        if (!delivered.has(id)) applied.push(id);
+        delivered.set(id, mutation);
+      }
+      if (losesNextResponse) {
+        losesNextResponse = false;
+        throw new TypeError("connection lost");
       }
       return new Response(null, { status: 200 });
     }
@@ -41,7 +50,12 @@ function offlineApp(t, dbName) {
   }
 
   let offline = true;
+  let losesNextResponse = false;
+  let beforeAnswer;
   const delivered = new Map();
+  const requests = [];
+  const received = [];
+  const applied = [];
   const host = {
     dbName,
     apiBase: "https://api.example",
@@ -52,8 +66,43 @@ function offlineApp(t, dbName) {
   return {
     host,
     delivered,
+    requests,
+    received,
+    applied,
     goOnline() {
       offline = false;
+    },
+    holdUploads() {
+      const { promise, resolve } = Promise.withResolvers();
+      beforeAnswer = promise;
+      return resolve;
+    },
+    loseNextResponse() {
+      losesNextResponse = true;
+    },
+  };
+}
+
+function openWithoutToken(app) {
+  const statuses = [];
+  let token = "";
+  const engine = createKvEngine({
+    ...app.host,
+    getToken: () => token,
+    onSyncStatus: (status) => statuses.push(status),
+  });
+  return {
+    engine,
+    statuses,
+    connect() {
+      token = "fresh";
+      app.goOnline();
+      engine.reconnect();
+    },
+    async reports(status) {
+      for (let i = 0; statuses.at(-1) !== status && i < 400; i++)
+        await delay(10);
+      assert.equal(statuses.at(-1), status);
     },
   };
 }
@@ -173,4 +222,102 @@ test("a save that fails on the device is not listed as saved", async (t) => {
   await assert.rejects(page.set("lost", 2), { name: "QuotaExceededError" });
   await delay(20);
   assert.deepEqual(lists.at(-1), ["kept"]);
+});
+
+test("a first sync that finds nothing new still counts as synced", {
+  timeout: 2_000,
+}, async (t) => {
+  const { host } = offlineApp(t, "kv-synced-unchanged");
+  const page = createKvEngine(host);
+  t.after(() => page.close());
+  await page.start();
+  await page.synced();
+  assert.deepEqual(await page.list(""), []);
+});
+
+test("a write made offline survives a restart and uploads exactly once on reconnect", {
+  timeout: 10_000,
+}, async (t) => {
+  const app = offlineApp(t, "kv-offline-launch");
+  const first = openWithoutToken(app);
+  await first.engine.start();
+  await first.engine.set("draft", "written offline");
+  assert.equal(await first.engine.get("draft"), "written offline");
+  await first.engine.close();
+
+  const second = openWithoutToken(app);
+  t.after(() => second.engine.close());
+  await second.engine.start();
+  assert.equal(await second.engine.get("draft"), "written offline");
+  await second.reports("pending");
+  assert.deepEqual(app.requests, []);
+
+  second.connect();
+  await second.reports("synced");
+  assert.equal(app.applied.length, 1);
+  assert.equal(await second.engine.get("draft"), "written offline");
+  assert.ok(
+    app.requests.every(({ authorization }) => authorization === "Bearer fresh"),
+  );
+});
+
+test("an upload whose response is lost is retried as the same mutation", {
+  timeout: 10_000,
+}, async (t) => {
+  const app = offlineApp(t, "kv-lost-response");
+  const page = openWithoutToken(app);
+  t.after(() => page.engine.close());
+  await page.engine.start();
+  await page.engine.set("draft", "once");
+  app.loseNextResponse();
+  page.connect();
+  await page.reports("synced");
+  for (let i = 0; app.received.length < 2 && i < 400; i++) await delay(10);
+  assert.equal(new Set(app.received).size, 1);
+  assert.equal(app.applied.length, 1);
+});
+
+test("a write is reported as unsent until the server confirms it", async (t) => {
+  const app = offlineApp(t, "kv-sync-status");
+  const page = openWithoutToken(app);
+  t.after(() => page.engine.close());
+  await page.engine.start();
+  await page.reports("synced");
+  const save = page.engine.set("draft", 1);
+  assert.equal(page.statuses.at(-1), "pending");
+  await save;
+  await delay(50);
+  assert.deepEqual(page.statuses, ["synced", "pending"]);
+  page.connect();
+  await page.reports("synced");
+});
+
+test("an upload the server fails goes back to unsent, and only a confirmed one is synced", {
+  timeout: 10_000,
+}, async (t) => {
+  const app = offlineApp(t, "kv-sync-status-retry");
+  const statuses = [];
+  const engine = createKvEngine({
+    ...app.host,
+    onSyncStatus: (status) => statuses.push(status),
+  });
+  t.after(() => engine.close());
+  const reports = async (status) => {
+    for (let i = 0; statuses.at(-1) !== status && i < 400; i++) await delay(10);
+    assert.equal(statuses.at(-1), status);
+  };
+  const failUpload = app.holdUploads();
+  await engine.set("draft", 1);
+  await reports("syncing");
+  failUpload();
+  await reports("pending");
+  assert.ok(!statuses.includes("synced"), statuses.join());
+
+  const finishUpload = app.holdUploads();
+  app.goOnline();
+  engine.reconnect();
+  await reports("syncing");
+  finishUpload();
+  await reports("synced");
+  assert.equal(app.applied.length, 1);
 });

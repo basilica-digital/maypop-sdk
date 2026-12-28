@@ -4,6 +4,7 @@ import type { DevelopmentMode } from "./development.js";
 import type { SandboxIdentity } from "./store.js";
 
 export const SANDBOX_APP_QUERY = "__maypop_app";
+export const SANDBOX_LAUNCH_BASE = "/app/local/p";
 
 /** Remove the private iframe marker before application routing starts. */
 export function sandboxMarkerCleanupScript(): string {
@@ -28,6 +29,7 @@ const APP_FRAME_ALLOW = [
   "clipboard-write",
   "encrypted-media",
   "fullscreen",
+  "web-share",
   "geolocation",
   "microphone",
   "camera",
@@ -114,13 +116,12 @@ export function sandboxHtml(
       const shareTitle = document.getElementById("share-title");
       const shareLink = document.getElementById("share-link");
       let port = null;
-      // The host's deep-link form, as on Maypop: the shell's root URL with the
-      // app path in \`?launchPath=\`, handed to the app as its location.hash.
+      // The host's deep-link form, as on Maypop: the app path after
+      // \`/app/<id>/p\`, handed to the app as its location.hash.
       const appUrl = location.origin + "/";
       const appLink = (path) => {
-        const url = new URL(appUrl);
-        url.searchParams.set("launchPath", path);
-        return url.href;
+        const inner = new URL(path, location.origin);
+        return location.origin + "${SANDBOX_LAUNCH_BASE}" + inner.pathname + inner.search + inner.hash;
       };
 
       const theme = () => matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
@@ -262,7 +263,12 @@ export function sandboxHtml(
       });
       const frameUrl = new URL(location.href);
       const launchPath = frameUrl.searchParams.get("launchPath");
-      if (launchPath?.startsWith("/") && !launchPath.startsWith("//")) {
+      if (frameUrl.pathname.startsWith("${SANDBOX_LAUNCH_BASE}/")) {
+        const path = frameUrl.pathname.slice("${SANDBOX_LAUNCH_BASE}".length) + frameUrl.search + frameUrl.hash;
+        frameUrl.pathname = "/";
+        frameUrl.search = "";
+        frameUrl.hash = path;
+      } else if (launchPath?.startsWith("/") && !launchPath.startsWith("//")) {
         frameUrl.searchParams.delete("launchPath");
         frameUrl.hash = launchPath;
       }

@@ -603,3 +603,179 @@ test("bare bundle.js without worker.mjs is rejected instead of falling back to n
   assert.equal(result.status, "error");
   assert.match(result.error, /Function artifact not found for bare_bundle/);
 });
+
+const ACCEPTED = { status: 200, code: undefined };
+const refused = (code) => ({ status: 403, code });
+
+for (const { viewer, signsIn, expected } of [
+  {
+    viewer: { session: "guest" },
+    expected: {
+      open: ACCEPTED,
+      signed_in: ACCEPTED,
+      writers: ACCEPTED,
+      members: refused("function_members_only"),
+    },
+  },
+  {
+    viewer: { session: "guest", role: "reader" },
+    expected: {
+      open: ACCEPTED,
+      signed_in: ACCEPTED,
+      writers: refused("function_role_required"),
+      members: refused("function_members_only"),
+    },
+  },
+  {
+    viewer: { anonymous: true },
+    expected: {
+      open: ACCEPTED,
+      signed_in: refused("function_sign_in_required"),
+      writers: refused("function_sign_in_required"),
+      members: refused("function_members_only"),
+    },
+  },
+  {
+    viewer: { anonymous: true, signInGrantsWrite: true },
+    signsIn: true,
+    expected: {
+      open: ACCEPTED,
+      signed_in: ACCEPTED,
+      writers: ACCEPTED,
+      members: refused("function_members_only"),
+    },
+  },
+  {
+    viewer: { role: "writer" },
+    expected: {
+      open: ACCEPTED,
+      signed_in: ACCEPTED,
+      writers: ACCEPTED,
+      members: ACCEPTED,
+    },
+  },
+]) {
+  test(`local function access matches the platform for viewer ${JSON.stringify(viewer)}${signsIn ? " after sign-in" : ""}`, async (t) => {
+    const functions = {
+      open: { access: "any" },
+      signed_in: { access: "signed_in" },
+      writers: { access: "signed_in", roles: ["writer", "editor", "admin"] },
+      members: { access: "member" },
+    };
+    const sandbox = await startFunctionSandbox(t, {
+      devConfig: { mode: "sandbox", viewer },
+      setup: async (appRoot) => {
+        await writeManifest(appRoot, functions);
+        for (const name of Object.keys(functions)) {
+          await writeFunctionWorker(
+            appRoot,
+            name,
+            `return { decision: "accept", data: call("caller").userId };`,
+          );
+        }
+      },
+    });
+    if (signsIn) {
+      const signIn = await fetch(`${sandbox.origin}/_maypop/sign-in`, {
+        method: "POST",
+      });
+      assert.equal(signIn.status, 200);
+    }
+
+    const actual = {};
+    for (const name of Object.keys(functions)) {
+      const response = await fetch(
+        `${sandbox.origin}/app-api/functions/${name}/invoke`,
+        { method: "POST", headers: sandbox.headers, body: "{}" },
+      );
+      const body = await response.json();
+      actual[name] = { status: response.status, code: body.code };
+      if (response.ok) {
+        const signedIn = !viewer.anonymous || signsIn === true;
+        assert.equal(typeof body.data === "string", signedIn);
+      } else {
+        assert.equal(typeof body.error, "string");
+      }
+    }
+    assert.deepEqual(actual, expected);
+
+    const listed = await fetch(`${sandbox.origin}/app-api/functions`, {
+      headers: sandbox.headers,
+    }).then((r) => r.json());
+    assert.deepEqual(
+      listed.map((fn) => fn.name),
+      Object.keys(expected)
+        .filter((name) => expected[name].status === 200)
+        .sort(),
+    );
+  });
+}
+
+for (const [session, memberOnly] of [
+  ["guest", "forbidden"],
+  ["member", null],
+]) {
+  test(`a signed-in ${session} gets the platform's notify access in a local function`, async (t) => {
+    const sandbox = await startFunctionSandbox(t, {
+      devConfig: { mode: "sandbox", viewer: { session, role: "writer" } },
+      setup: async (appRoot) => {
+        await writeManifest(appRoot, {
+          notifier: { access: "signed_in", notify: true },
+        });
+        await writeFunctionWorker(
+          appRoot,
+          "notifier",
+          `
+          const { userId } = call("caller");
+          const errors = {};
+          for (const [name, op, args] of [
+            ["sendAll", "notify", { all: true, title: "Hi" }],
+            ["sendTopic", "notify", { topic: "news", title: "Hi" }],
+            ["sendNamed", "notify", { recipients: [userId], title: "Hi" }],
+            ["subscribers", "subscribers", { topic: "news" }],
+            ["subscribeNamed", "notify-subscribe", { topic: "news", userId }],
+            ["unsubscribeNamed", "notify-unsubscribe", { topic: "news", userId }],
+            ["subscribeSelf", "notify-subscribe", { topic: "news" }],
+            ["unsubscribeSelf", "notify-unsubscribe", { topic: "news" }],
+          ]) {
+            try {
+              call(op, args);
+              errors[name] = null;
+            } catch (error) {
+              errors[name] = error.message;
+            }
+          }
+          return { decision: "accept", data: errors };
+          `,
+        );
+      },
+    });
+    const result = await fetch(
+      `${sandbox.origin}/app-api/functions/notifier/invoke`,
+      { method: "POST", headers: sandbox.headers, body: "{}" },
+    ).then((r) => r.json());
+    assert.deepEqual(result.data, {
+      sendAll: memberOnly,
+      sendTopic: memberOnly,
+      sendNamed: null,
+      subscribers: memberOnly,
+      subscribeNamed: memberOnly,
+      unsubscribeNamed: memberOnly,
+      subscribeSelf: null,
+      unsubscribeSelf: null,
+    });
+  });
+}
+
+test("a guest viewer with an editor or admin role is refused as a dev config mistake", async (t) => {
+  for (const viewer of [
+    { session: "guest", role: "admin" },
+    { session: "guest", anonymous: true, signedInRole: "editor" },
+    { session: "visitor" },
+  ]) {
+    await assert.rejects(
+      startFunctionSandbox(t, { devConfig: { mode: "sandbox", viewer } }),
+      /session/,
+    );
+  }
+});

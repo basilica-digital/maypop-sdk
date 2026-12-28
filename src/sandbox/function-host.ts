@@ -16,7 +16,7 @@ import {
   validTopic,
 } from "./notify-routes.js";
 import type { SandboxState } from "./state.js";
-import type { JsonValue } from "./store.js";
+import { deleteKvEntry, type JsonValue } from "./store.js";
 
 const MAX_DRIVE_IO_BYTES = 8 << 20;
 const MAX_LOGS = 64;
@@ -55,18 +55,19 @@ function parseSubscriptionArgs(args: Args): { topic: string; userId?: string } {
 
 export function callerPersona(state: SandboxState) {
   const viewer = state.activeSandboxViewer();
-  const isMember = !viewer.anonymous;
+  const isMember = viewer.session === "member";
   const isAdmin = isMember && viewer.role === "admin";
   const isEditor =
     isMember && (viewer.role === "editor" || viewer.role === "admin");
   const isOwner = isAdmin && !state.development.viewer;
   return {
     appId: state.identity.appId,
-    userId: isMember ? state.localViewerId() : null,
+    userId: viewer.anonymous ? null : state.localViewerId(),
     roles: [viewer.role],
     isOwner,
     isAdmin,
     isEditor,
+    isMember,
     scopes: state.developmentScopes(),
     source: "http",
     viewer,
@@ -80,7 +81,7 @@ export function createFunctionHost(
   who: ReturnType<typeof callerPersona>,
   logs: unknown[],
 ) {
-  const { viewer, members, isEditor: _isEditor, ...caller } = who;
+  const { viewer, members, isEditor: _isEditor, isMember, ...caller } = who;
   const { kv, kvPolicyRules, drive, driveFilesDirectory } = state;
   const author = caller.userId ?? state.identity.viewerId;
   const elevated = config.elevated;
@@ -146,7 +147,7 @@ export function createFunctionHost(
           configurable: true,
         });
       } else {
-        delete data.entries[key];
+        deleteKvEntry(data, key);
       }
       data.version += 1;
     });
@@ -156,6 +157,7 @@ export function createFunctionHost(
 
   function resolveSubscriptionTarget(userId: string | undefined): string {
     if (userId !== undefined) {
+      if (!isMember) throw new Error("forbidden");
       const member = members.find((candidate) => candidate.id === userId);
       if (!member) throw new Error("Member not found");
       return member.id;
@@ -342,6 +344,9 @@ export function createFunctionHost(
         if (!config.notify || state.development.notifications === "disabled") {
           throw new Error("notify permission denied");
         }
+        if (!isMember && (args.topic != null || args.all != null)) {
+          throw new Error("forbidden");
+        }
         return recordFunctionNotification(state, args, {
           functionName: config.name,
           sender: { id: author, username: viewer.username },
@@ -350,6 +355,7 @@ export function createFunctionHost(
       }
       case "subscribers": {
         if (!config.notify) throw new Error("notify permission denied");
+        if (!isMember) throw new Error("forbidden");
         const topic = requiredString(args, "topic");
         const reachableIds = new Set(members.map((member) => member.id));
         return topicSubscribers(state, topic, reachableIds);

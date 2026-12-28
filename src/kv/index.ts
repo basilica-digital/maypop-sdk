@@ -22,21 +22,30 @@
 
 import type {
   MutatorDefs,
-  Puller,
-  PullerResultV1,
-  PullRequestV1,
   Pusher,
   PusherResult,
   PushRequestV1,
   ReadTransaction,
-  WriteTransaction,
 } from "replicache";
 import { ReplicacheImpl } from "replicache/impl";
+import { forgetRefusal, keptRefusals } from "./kept-refusals.js";
+import { pushInOrder } from "./push-queue.js";
+import {
+  isVisible,
+  type KvStoredValue,
+  kvMutators,
+  matchesVisiblePrefix,
+  UNCHECKED_LICENSE_KEY,
+} from "./store.js";
+import { CLOSED, kvTransport } from "./transport.js";
 import {
   createRefusalNotice,
   mutationKey,
+  type PushedMutation,
+  type RefusalReason,
   type RefusedMutation,
   refusedMutations,
+  sentWrite,
   type WriteActor,
   type WriteRefusal,
   withoutActor,
@@ -48,6 +57,26 @@ class DurableReplicache<
 > extends ReplicacheImpl<Mutators> {
   #persistTail = Promise.resolve();
   #queuedPersist: Promise<void> | undefined;
+  #pulled!: () => void;
+  readonly firstPull = new Promise<void>((resolve) => {
+    this.#pulled = resolve;
+  });
+  onPullApplied = () => {};
+
+  override async beginPull() {
+    const result = await super.beginPull();
+    // INTENT(a first sync that finds nothing new still counts as synced): an unchanged pull has nothing to apply, so maybeEndPull never runs.
+    if (result.ok && result.syncHead === EMPTY_HASH) this.#pulled();
+    return result;
+  }
+
+  override async maybeEndPull(
+    ...args: Parameters<ReplicacheImpl<Mutators>["maybeEndPull"]>
+  ): Promise<void> {
+    await super.maybeEndPull(...args);
+    this.#pulled();
+    this.onPullApplied();
+  }
 
   override persist(): Promise<void> {
     // INTENT(KV writes survive closing before the deferred browser flush): Replicache forbids overlapping persists, including its scheduled flush.
@@ -62,31 +91,7 @@ class DurableReplicache<
   }
 }
 
-// Reserved key prefixes layered on top of kv (see v1.js): multiplayer rooms and
-// per-viewer agent chat history. Hidden from generic kv reads so room
-// heartbeats and transcripts don't leak into an app's `subscribe("")`. Kept in
-// sync with the same constants in v1.js.
-const MP_PREFIX = "~mp/";
-const CHAT_PREFIX = "~chat/";
-
-function matchesVisiblePrefix(prefix: string, key: string): boolean {
-  return (
-    key.startsWith(prefix) &&
-    (!key.startsWith(MP_PREFIX) || prefix.startsWith(MP_PREFIX)) &&
-    (!key.startsWith(CHAT_PREFIX) || prefix.startsWith(CHAT_PREFIX))
-  );
-}
-
-// Replicache 15.x performs no license check at runtime (the field is
-// vestigial); we pass the same dummy the main app uses purely for parity.
-const LICENSE_KEY = "l0000000000000000000000000000000";
-
-/** The stored value behind every kv key — the shape the backend pulls down. */
-interface KvStoredValue {
-  value: unknown;
-  author: string | null;
-  updatedAt: string;
-}
+const EMPTY_HASH = "0".repeat(22);
 
 /** One entry as exposed to apps (mirrors `MaypopKvEntry` in v1.d.ts). */
 export interface KvEntry {
@@ -126,7 +131,22 @@ export interface KvHost {
   pullIntervalMs?: number | null;
   getLanguage?: () => string;
   onWriteRefused?: (refusal: WriteRefusal) => void;
+  onSyncStatus?: (status: KvSyncStatus) => void;
 }
+
+export type KvSyncStatus =
+  | "pending"
+  | "syncing"
+  | "synced"
+  | "refused"
+  | "denied";
+
+type Push =
+  | { status: "idle" }
+  | { status: "sending" }
+  | { status: "answered"; ids: ReadonlySet<string> }
+  | { status: "unanswered" }
+  | { status: "denied" };
 
 /**
  * The internal engine the core SDK's `maypop.kv` delegates to on a networked
@@ -139,10 +159,13 @@ export interface KvEngine {
   get(key: string): Promise<unknown>;
   set(key: string, value: unknown, actor?: WriteActor): Promise<void>;
   delete(key: string, actor?: WriteActor): Promise<void>;
+  seed(key: string, value: unknown): Promise<void>;
+  synced(): Promise<void>;
   list(prefix: string): Promise<KvEntry[]>;
   subscribe(prefix: string, cb: (entries: KvEntry[]) => void): () => void;
   /** Pull now — wired to the poke SSE stream by the core SDK. */
   poke(): void;
+  reconnect(): void;
   /** Tear down (close the Replicache instance). */
   close(): Promise<void>;
 }
@@ -171,70 +194,9 @@ async function finishesWithin(
  * the factory returns; {@link KvEngine.start} only triggers the first pull.
  */
 export function createKvEngine(host: KvHost): KvEngine {
-  // POST a kv endpoint with the current token, retrying once through a token
-  // refresh on a 401 — the app token rotates mid-session and Replicache's
-  // puller/pusher must ride the refresh rather than surface a transient auth
-  // failure. Mirrors the core SDK's `api()` helper.
-  async function request(
-    path: string,
-    body: unknown,
-    retried = false,
-  ): Promise<{ status: number; ok: boolean; json: unknown; text: string }> {
-    const token = host.getToken();
-    if (!token) return { status: 401, ok: false, json: null, text: "no token" };
-    const res = await fetch(`${host.apiBase}/app-api${path}`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(body),
-    });
-    if (res.status === 401 && !retried) {
-      await host.refreshToken().catch(() => {});
-      return request(path, body, true);
-    }
-    let json: unknown = null;
-    let text = "";
-    if (res.ok) {
-      if (res.status !== 204) {
-        try {
-          const body = await res.text();
-          json = body ? JSON.parse(body) : null;
-        } catch {
-          return { status: 0, ok: false, json, text: "unreadable response" };
-        }
-      }
-    } else {
-      try {
-        text = await res.text();
-      } catch {
-        text = "";
-      }
-    }
-    return { status: res.status, ok: res.ok, json, text };
-  }
+  const { request, puller } = kvTransport(host);
 
-  // Custom puller/pusher: the backend already returns/accepts the exact DD31 v1
-  // shapes, so we forward Replicache's request body verbatim (only the fields
-  // the endpoints read) and wrap the result in the puller/pusher envelopes.
-  const puller: Puller = async (requestBody): Promise<PullerResultV1> => {
-    const req = requestBody as PullRequestV1;
-    const { status, ok, json, text } = await request("/kv/pull", {
-      clientGroupID: req.clientGroupID,
-      cookie: req.cookie ?? null,
-    });
-    const httpRequestInfo = {
-      httpStatusCode: status,
-      errorMessage: ok ? "" : text,
-    };
-    if (!ok) return { httpRequestInfo };
-    // Backend pull response is `{ cookie, lastMutationIDChanges, patch }` —
-    // already a PullResponseOKV1.
-    return { response: json as PullerResultV1["response"], httpRequestInfo };
-  };
-
-  let lastPush: "answered" | "unanswered" = "answered";
+  let lastPush: Push = { status: "idle" };
   const rollingBack = new Set<string>();
   const confirmations = new Set<ReturnType<typeof setTimeout>>();
 
@@ -261,50 +223,62 @@ export function createKvEngine(host: KvHost): KvEngine {
     confirmations.add(timer);
   }
 
-  const pusher: Pusher = async (requestBody): Promise<PusherResult> => {
-    const req = requestBody as PushRequestV1;
-    const retrying = lastPush === "unanswered";
-    lastPush = "unanswered";
-    const { status, ok, json, text } = await request("/kv/push", {
-      clientGroupID: req.clientGroupID,
-      mutations: req.mutations.map(withoutActor),
-    });
-    if (ok) {
-      lastPush = "answered";
-      const refused = refusedMutations(json, req.mutations).filter(
-        (m) => !rollingBack.has(mutationKey(m)),
-      );
-      if (refused.length) {
-        void settleRefused(refused).catch(console.error);
-      } else if (retrying) pullSoon();
-      confirmLater(new Set(req.mutations.map(mutationKey)));
-    } else pullSoon();
-    return {
-      httpRequestInfo: { httpStatusCode: status, errorMessage: ok ? "" : text },
-    };
-  };
+  function settleAccepted(
+    sent: readonly PushedMutation[],
+    json: unknown,
+  ): number {
+    const refused = refusedMutations(json, sent).filter(
+      (m) => !rollingBack.has(mutationKey(m)),
+    );
+    if (refused.length) {
+      if (refused.some(isVisible)) outcome = "refused";
+      void settleRefused(refused).catch(console.error);
+    }
+    confirmLater(new Set(sent.map(mutationKey)));
+    return refused.length;
+  }
 
-  // Optimistic mutators. `set` stamps the same `{ value, author, updatedAt }`
-  // the server will project, so the optimistic view never flickers when the
-  // authoritative pull lands. Names match the backend mutators ("set" / "del").
-  const mutators = {
-    async set(
-      tx: WriteTransaction,
-      args: { key: string; value: unknown; actor: WriteActor },
-    ) {
-      const v: KvStoredValue = {
-        value: args.value,
-        author: host.getMemberId(),
-        updatedAt: new Date().toISOString(),
-      };
-      await tx.set(
-        args.key,
-        v as unknown as Parameters<WriteTransaction["set"]>[1],
-      );
-    },
-    async del(tx: WriteTransaction, args: { key: string; actor: WriteActor }) {
-      await tx.del(args.key);
-    },
+  const pusher: Pusher = async (requestBody): Promise<PusherResult> => {
+    const { clientGroupID, mutations } = requestBody as PushRequestV1;
+    const retrying =
+      lastPush.status !== "idle" && lastPush.status !== "answered";
+    enterPush({ status: host.getToken() ? "sending" : "unanswered" });
+    let refusals = 0;
+    const { status, reply } = await pushInOrder(
+      clientGroupID,
+      mutations,
+      (body) =>
+        rep.closed
+          ? Promise.resolve(CLOSED)
+          : request("/kv/push", {
+              ...body,
+              mutations: body.mutations.map(withoutActor),
+            }),
+      (sent, json) => {
+        refusals += settleAccepted(sent, json);
+      },
+    ).catch((error) => {
+      enterPush({ status: "unanswered" });
+      throw error;
+    });
+    if (status === "accepted") {
+      if (retrying && !refusals) pullSoon();
+      enterPush({
+        status: "answered",
+        ids: new Set(mutations.map(mutationKey)),
+      });
+    } else {
+      if (status === "denied" && lastPush.status !== "denied")
+        tellOfDenial(mutations);
+      enterPush({ status });
+      pullSoon();
+    }
+    return {
+      httpRequestInfo: {
+        httpStatusCode: reply.status,
+        errorMessage: reply.ok ? "" : reply.text,
+      },
+    };
   };
 
   // Persist to IndexedDB so a reload rehydrates instantly and offline reads
@@ -319,15 +293,62 @@ export function createKvEngine(host: KvHost): KvEngine {
 
   const rep = new DurableReplicache({
     name: host.dbName,
-    licenseKey: LICENSE_KEY,
+    licenseKey: UNCHECKED_LICENSE_KEY,
     kvStore,
     puller,
     pusher,
-    mutators,
+    mutators: kvMutators(() => host.getMemberId()),
     // Most hosts are poke-driven. Development proxies that buffer SSE can
     // provide a short polling fallback without adding production backend load.
     pullInterval: host.pullIntervalMs ?? null,
   });
+
+  let reportedStatus: KvSyncStatus | undefined;
+  let statusCheck = 0;
+  let openWrites = 0;
+  let outcome: "synced" | "refused" = "synced";
+
+  // INTENT(a denied queue reports denied, tells the person once, and uploads once access returns): only an answer ends a denial, so its retries do not flicker.
+  function enterPush(next: Push): void {
+    const unresolved =
+      next.status === "sending" || next.status === "unanswered";
+    if (lastPush.status !== "denied" || !unresolved) lastPush = next;
+    void checkStatus();
+  }
+
+  function statusWith(
+    pending: readonly { clientID: string; id: number }[],
+  ): KvSyncStatus {
+    if (openWrites) return lastPush.status === "denied" ? "denied" : "pending";
+    if (lastPush.status === "sending") return "syncing";
+    if (!pending.length) return outcome;
+    if (lastPush.status === "denied") return "denied";
+    if (lastPush.status !== "answered") return "pending";
+    const { ids } = lastPush;
+    return pending.every((m) => ids.has(mutationKey(m)))
+      ? "syncing"
+      : "pending";
+  }
+
+  function reportStatus(status: KvSyncStatus): void {
+    if (status === reportedStatus) return;
+    reportedStatus = status;
+    host.onSyncStatus?.(status);
+  }
+
+  async function checkStatus(): Promise<void> {
+    const check = ++statusCheck;
+    try {
+      await keptRead;
+      await rep.query(() => {});
+      const pending = await rep.experimentalPendingMutations();
+      if (check !== statusCheck || rep.closed) return;
+      reportStatus(statusWith(pending));
+    } catch (error) {
+      if (!rep.closed) console.error(error);
+    }
+  }
+  rep.onPullApplied = () => void checkStatus();
 
   const pendingWrites = new Set<{ key: string; durable: Promise<void> }>();
   const corrections = new Set<Correction>();
@@ -361,21 +382,32 @@ export function createKvEngine(host: KvHost): KvEngine {
     for (const correct of corrections) correct(key, entry);
   }
 
-  async function settleRefused(refused: RefusedMutation[]): Promise<void> {
-    const visible = refused.filter(({ refusal }) =>
-      matchesVisiblePrefix("", refusal.key),
-    );
-    const told = visible.find(({ actor }) => actor === "person");
-    if (told && !rep.closed) {
-      try {
-        notice.show(
-          told.refusal.reason,
-          host.getLanguage?.() ?? navigator.language ?? "en",
-        );
-      } catch (error) {
-        console.error(error);
-      }
+  function showNotice(reason: RefusalReason): void {
+    if (rep.closed) return;
+    try {
+      notice.show(reason, host.getLanguage?.() ?? navigator.language ?? "en");
+    } catch (error) {
+      console.error(error);
     }
+  }
+
+  function tellOfDenial(kept: readonly PushedMutation[]): void {
+    const persons = kept.some((mutation) => {
+      const { key, actor } = sentWrite(mutation);
+      return actor === "person" && matchesVisiblePrefix("", key);
+    });
+    if (!persons) return;
+    showNotice("not-allowed");
+    if (!rollingBack.size) notice.release();
+  }
+
+  async function settleRefused(
+    refused: RefusedMutation[],
+    onTold: (mutation: RefusedMutation) => void = () => {},
+  ): Promise<void> {
+    const visible = refused.filter(isVisible);
+    const told = visible.find(({ actor }) => actor === "person");
+    if (told) showNotice(told.refusal.reason);
 
     const rollback = rollBack(new Set(refused.map(mutationKey)));
     const corrected = visible.map(({ refusal }) =>
@@ -383,7 +415,8 @@ export function createKvEngine(host: KvHost): KvEngine {
     );
     const landed = await finishesWithin(ROLLBACK_WAIT_MS, rollback);
     await Promise.all(
-      visible.map(async ({ refusal }, i) => {
+      visible.map(async (mutation, i) => {
+        const { refusal } = mutation;
         await (landed ? corrected[i] : savesOf(refusal.key));
         await new Promise((resolve) => setTimeout(resolve, 0));
         if (rep.closed) return;
@@ -392,9 +425,21 @@ export function createKvEngine(host: KvHost): KvEngine {
         } catch (error) {
           console.error(error);
         }
+        onTold(mutation);
       }),
     );
   }
+
+  // INTENT(a write refused in a background upload is told once on the next open, which reports refused): no status is reported before the kept refusals are read.
+  async function tellKept(): Promise<void> {
+    const kept = await keptRefusals(host.dbName);
+    if (!kept.length) return;
+    outcome = "refused";
+    void settleRefused(kept, (told) => {
+      void forgetRefusal(host.dbName, told).catch(console.error);
+    }).catch(console.error);
+  }
+  const keptRead = hasIdb ? tellKept().catch(console.error) : undefined;
 
   const currentActor = (): WriteActor =>
     navigator.userActivation?.isActive === false ? "app" : "person";
@@ -403,6 +448,19 @@ export function createKvEngine(host: KvHost): KvEngine {
     key: string,
     mutate: () => Promise<void>,
   ): Promise<void> {
+    openWrites++;
+    if (reportedStatus === "refused" || reportedStatus === "denied")
+      outcome = "synced";
+    if (lastPush.status !== "denied") reportStatus("pending");
+    try {
+      await save(key, mutate);
+    } finally {
+      openWrites--;
+      void checkStatus();
+    }
+  }
+
+  async function save(key: string, mutate: () => Promise<void>): Promise<void> {
     const mutation = mutate();
     if (!hasIdb) return mutation;
 
@@ -450,6 +508,7 @@ export function createKvEngine(host: KvHost): KvEngine {
       // to render IndexedDB immediately while a fresh pull runs in the
       // background. A brand-new store still fills as soon as the pull completes.
       void rep.pull({ now: true }).catch(() => {});
+      void checkStatus();
     },
     async get(key) {
       const v = await rep.query((tx) => tx.get(key));
@@ -461,6 +520,10 @@ export function createKvEngine(host: KvHost): KvEngine {
     async delete(key, actor = currentActor()) {
       await write(key, () => rep.mutate.del({ key, actor }));
     },
+    async seed(key, value) {
+      await write(key, () => rep.mutate.seed({ key, value, actor: "app" }));
+    },
+    synced: () => rep.firstPull,
     list(prefix) {
       return rep.query((tx) => matching(tx, prefix));
     },
@@ -519,6 +582,10 @@ export function createKvEngine(host: KvHost): KvEngine {
     },
     poke() {
       rep.pull().catch(() => {});
+    },
+    reconnect() {
+      void rep.push({ now: true }).catch(() => {});
+      pullSoon();
     },
     close() {
       notice.close();

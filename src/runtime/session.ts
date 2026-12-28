@@ -134,27 +134,15 @@
   const mode = () =>
     can("kv:write") || can("kv:write-trial") ? "read-write" : "read-only";
 
-  // ------------------------------------------------------------- sign-in gate
-  // Ask the host to open its own sign-in card. No payload: the copy on that
-  // card is the host's, and an app — untrusted content — must never get to
-  // put words on it.
-  function trustedHttpUrl(raw) {
-    if (typeof raw !== "string") return null;
-    try {
-      const url = new URL(raw);
-      return url.protocol === "https:" || url.protocol === "http:"
-        ? url.href
-        : null;
-    } catch {
-      return null;
-    }
-  }
-
   const isStandalone = () =>
     typeof context?.standalone === "boolean"
       ? context.standalone
       : isStandaloneTopLevel() && (!port || !!window.__maypopStandaloneBridge);
 
+  // ------------------------------------------------------------- sign-in gate
+  // Ask the host to open its own sign-in card. No payload: the copy on that
+  // card is the host's, and an app — untrusted content — must never get to
+  // put words on it.
   const requestSignIn = () => {
     if (port) {
       port.postMessage({ type: "maypop:sign-in" });
@@ -196,16 +184,18 @@
 
   async function updateSession(next, viewer, required, prev = mode()) {
     const current = ++generation;
-    const needsIdentity = !isValidMe(viewer) && isStandalone();
-    const keepGuest = needsIdentity && me?.isAnonymous;
+    // INTENT(a reconnect that names no viewer never uploads another viewer's writes): the saved viewer stands until the new token's own is known.
+    const reconnected = token?.token === "" && !!next.token;
+    const needsIdentity = !isValidMe(viewer) && (isStandalone() || reconnected);
+    const keepViewer = needsIdentity && (me?.isAnonymous || reconnected);
     const installToken = () => {
       if (typeof required === "boolean") signInRequired = required;
       if ("previewMode" in next) setPreviewMode(next.previewMode);
       setToken(next);
     };
-    if (!keepGuest) installToken();
+    if (!keepViewer) installToken();
     if (needsIdentity) {
-      if (me && !keepGuest) {
+      if (me && !keepViewer) {
         me = null;
         retireKv();
       }
@@ -214,7 +204,7 @@
         if (!isValidMe(viewer)) throw err("maypop/error", "invalid viewer");
       } catch (error) {
         if (generation === current) {
-          if (keepGuest && isTransientBootstrapError(error)) {
+          if (keepViewer && isTransientBootstrapError(error)) {
             scheduleRefreshRetry();
           } else {
             revokeSession();
@@ -226,12 +216,13 @@
     }
     if (isValidMe(viewer)) {
       const changed = me && viewer.id !== me.id;
-      if (keepGuest) installToken();
+      if (keepViewer) installToken();
       me = viewer;
       if (changed) retireKv();
     }
     flushTokenWaiters();
     resumeKvSubscriptions();
+    if (reconnected) reconnectKv();
     emit("sessionchange");
     if (mode() !== prev) emit("modechange");
   }
@@ -515,6 +506,7 @@
     };
     port.start?.();
     port.postMessage({ type: "maypop:ready" });
+    reportKvStatus();
 
     if (boot.status === "ready") {
       void updateSession(d.token, d.me, signInRequired, prevMode).catch(
@@ -750,9 +742,11 @@
       sayHello();
   });
 
+  // INTENT(an offline init reads and writes KV without a request, then a real token starts sync): a host with only a saved launch sends `offline: true` with an empty token.
   function setToken(t) {
     token = { token: t.token, expiresIn: t.expiresIn, scopes: t.scopes };
     clearTimeout(refreshTimer);
+    if (!t.token) return;
     // Ask the host for a fresh token a minute before this one dies.
     const lead = Math.max((t.expiresIn - 60) * 1000, 5000);
     refreshTimer = setTimeout(requestRefresh, lead);
@@ -910,7 +904,7 @@
     }
     if (res.status === 401) throw err("maypop/revoked", "session revoked");
     if (res.status === 403)
-      throw err("maypop/forbidden", `missing scope for ${path}`);
+      throw err("maypop/forbidden", await refusalMessage(res));
     if (allowRateLimited && res.status === 429) {
       const limited = await res.json().catch(() => null);
       if (
@@ -930,6 +924,25 @@
     return null;
   }
 
+  async function errorBody(res) {
+    const body = await res.json().catch(() => null);
+    const e = body?.error;
+    const detail =
+      typeof e === "string"
+        ? e
+        : (e?.message ??
+          (typeof body?.message === "string" ? body.message : null));
+    const code = typeof e?.code === "string" ? e.code : body?.code;
+    return { detail, code: typeof code === "string" ? code : null };
+  }
+
+  async function refusalMessage(res) {
+    const { detail, code } = await errorBody(res);
+    return typeof detail === "string" && detail && code !== "forbidden"
+      ? detail
+      : "You do not have access to this";
+  }
+
   // Build a useful error from a non-OK response. The backend proxies provider
   // errors verbatim ({ error: { code, message } }) and wraps its own as
   // { error: "...", code? } — surface whichever message exists, and give the
@@ -942,21 +955,7 @@
   //   - content moderation -> "maypop/ai-blocked": offer a "rephrase / try
   //     again" path.
   async function apiError(res, what, mapCodes) {
-    let detail = null;
-    let code = null;
-    try {
-      const body = await res.json();
-      const e = body?.error;
-      detail =
-        typeof e === "string"
-          ? e
-          : (e?.message ??
-            (typeof body?.message === "string" ? body.message : null));
-      code = typeof e?.code === "string" ? e.code : null;
-      if (!code && typeof body?.code === "string") code = body.code;
-    } catch {
-      // non-JSON body — fall through to the generic message
-    }
+    const { detail, code } = await errorBody(res);
     if (mapCodes && res.status === 404) {
       return err("maypop/not-found", detail || `${what} -> 404`);
     }

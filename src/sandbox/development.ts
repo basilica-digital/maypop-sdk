@@ -7,12 +7,14 @@ export type DevelopmentMode = "sandbox" | "hybrid" | "connected";
 type NotificationMode = "inspect" | "live" | "disabled";
 type RemoteCapability = "ai" | "members" | "link" | "mcp" | "multiplayer";
 export type SandboxRole = "reader" | "writer" | "editor" | "admin";
+export type SandboxSession = "member" | "guest";
 
 type SandboxViewer = {
   username: string;
   role: SandboxRole;
   avatarUrl: string | null;
   anonymous: boolean;
+  session: SandboxSession;
   signInGrantsWrite: boolean;
   signedInUsername: string;
   signedInRole: Exclude<SandboxRole, "reader">;
@@ -91,6 +93,18 @@ function role(
   return value as SandboxRole;
 }
 
+function parseSession(
+  path: string,
+  value: unknown,
+  fallback: SandboxSession,
+): SandboxSession {
+  if (value == null) return fallback;
+  if (value !== "member" && value !== "guest") {
+    throw configError(path, '`viewer.session` must be "member" or "guest"');
+  }
+  return value;
+}
+
 function parseViewer(path: string, value: unknown): SandboxViewer | undefined {
   if (value == null) return undefined;
   if (typeof value !== "object" || Array.isArray(value)) {
@@ -99,11 +113,12 @@ function parseViewer(path: string, value: unknown): SandboxViewer | undefined {
   const raw = value as Record<string, unknown>;
   const anonymous =
     optionalBoolean(path, "viewer.anonymous", raw.anonymous) ?? false;
+  const fallbackRole = raw.session === "guest" ? "writer" : "admin";
   const viewerRole = role(
     path,
     "viewer.role",
     raw.role,
-    anonymous ? "reader" : "admin",
+    anonymous ? "reader" : fallbackRole,
   );
   if (anonymous && viewerRole !== "reader") {
     throw configError(path, 'an anonymous `viewer` must have role "reader"');
@@ -126,6 +141,20 @@ function parseViewer(path: string, value: unknown): SandboxViewer | undefined {
   if (signedInRole === "reader") {
     throw configError(path, "`viewer.signedInRole` must grant write access");
   }
+  const roleOnceSignedIn = anonymous ? signedInRole : viewerRole;
+  const linkCanGrant =
+    roleOnceSignedIn === "reader" || roleOnceSignedIn === "writer";
+  const session = parseSession(
+    path,
+    raw.session,
+    anonymous && linkCanGrant ? "guest" : "member",
+  );
+  if (session === "guest" && !linkCanGrant) {
+    throw configError(
+      path,
+      'a `viewer` with session "guest" must have role "reader" or "writer"',
+    );
+  }
   const avatarUrl = raw.avatarUrl;
   if (avatarUrl != null && typeof avatarUrl !== "string") {
     throw configError(path, "`viewer.avatarUrl` must be a string or null");
@@ -137,6 +166,7 @@ function parseViewer(path: string, value: unknown): SandboxViewer | undefined {
     role: viewerRole,
     avatarUrl: typeof avatarUrl === "string" ? avatarUrl : null,
     anonymous,
+    session,
     signInGrantsWrite,
     signedInUsername:
       optionalString(path, "viewer.signedInUsername", raw.signedInUsername) ??

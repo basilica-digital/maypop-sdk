@@ -6,6 +6,8 @@ import maypop, {
   type MaypopExecution,
   type MaypopFunction,
   type MaypopFunctionStats,
+  type MaypopHapticImpact,
+  type MaypopHapticNotification,
 } from "@basilica-digital/maypop-sdk";
 import {
   accept,
@@ -244,3 +246,13 @@ void [
 
 maypop.on("languagechange", () => maypop.language.toUpperCase());
 maypop.on("writerefused", ({ key, reason }) => `${key.trim()}: ${reason}`);
+
+maypop.haptics.impact();
+maypop.haptics.impact("rigid" satisfies MaypopHapticImpact);
+maypop.haptics.selection();
+const won: MaypopHapticNotification = "success";
+maypop.haptics.notification(won);
+// @ts-expect-error A notification needs its outcome.
+maypop.haptics.notification();
+// @ts-expect-error The styles are a closed set.
+maypop.haptics.impact("huge");

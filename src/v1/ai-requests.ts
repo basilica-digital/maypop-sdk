@@ -86,7 +86,8 @@ type MaypopAiImageRequest =
   | MaypopAiFastImageRequest
   | MaypopAiQualityImageRequest;
 
-/** Fast is the default and supports higher resolutions and batches. */
+/** Omit `tier` for one higher-detail image at up to 2K. Fast supports higher
+ *  resolutions and batches. */
 interface MaypopAiFastImageRequest extends MaypopAiImageOptions {
   tier?: "fast";
   /** Output resolution; defaults to 2K. */
@@ -182,7 +183,8 @@ interface MaypopAiVideoRequest {
   ratio?: "16:9" | "9:16" | "4:3" | "3:4" | "1:1" | "21:9";
   /** Up to nine reference images as HTTPS or image data URLs. */
   images?: string[];
-  /** Include synchronized audio; defaults to false. */
+  /** Request synchronized audio; defaults to false. 720p clips with no `seed`
+   *  and at most one image always include sound. */
   generate_audio?: boolean;
   seed?: number;
 }

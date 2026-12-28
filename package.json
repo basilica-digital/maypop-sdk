@@ -1,6 +1,6 @@
 {
   "name": "@basilica-digital/maypop-sdk",
-  "version": "1.13.0",
+  "version": "1.14.0",
   "type": "module",
   "description": "The browser SDK for apps running on Maypop.",
   "license": "Apache-2.0",
@@ -8,7 +8,7 @@
     "type": "git",
     "url": "git+https://github.com/basilica-digital/maypop-sdk.git"
   },
-  "homepage": "https://github.com/basilica-digital/maypop-sdk#readme",
+  "homepage": "https://maypop.ai/docs/sdk/overview/",
   "bugs": {
     "url": "https://github.com/basilica-digital/maypop-sdk/issues"
   },

@@ -51,13 +51,6 @@
       requireAi("use AI");
       return aiStream({ ...request, stream: true }, onDelta);
     },
-    /**
-     * Generate images and resolve with the provider-shaped response
-     * ({ data: [{ url | b64_json }], ... }). `request` is { prompt, ...provider
-     * fields } — optionally `image` (URL / base64 data URL, or an array) for
-     * image-to-image editing. `tier` is "fast" (default) or "quality";
-     * the server selects the provider model and promotes small sizes to 2K.
-     */
     async image(request) {
       await readyPromise;
       requireAi("use AI");
@@ -227,7 +220,7 @@
     }
     if (res.status === 401) throw err("maypop/revoked", "session revoked");
     if (res.status === 403)
-      throw err("maypop/forbidden", "missing scope for ai:use");
+      throw err("maypop/forbidden", await refusalMessage(res));
     if (!res.ok) throw await apiError(res, "POST /ai/chat/completions");
     if (!res.body)
       throw err("maypop/error", "POST /ai/chat/completions -> no body");

@@ -5,6 +5,7 @@ import vm from "node:vm";
 
 function loadTracker(opts = {}) {
   const listeners = new Map();
+  const listenerOptions = new Map();
   const posted = [];
   let now = opts.startAt ?? 1_000_000;
   let mutationCallback = null;
@@ -60,8 +61,14 @@ function loadTracker(opts = {}) {
       const t = timers.find((entry) => entry.id === id);
       if (t) t.cleared = true;
     },
-    addEventListener: (type, fn) => listeners.set(type, fn),
-    removeEventListener: (type) => listeners.delete(type),
+    addEventListener: (type, fn, options) => {
+      listeners.set(type, fn);
+      listenerOptions.set(type, options);
+    },
+    removeEventListener: (type) => {
+      listeners.delete(type);
+      listenerOptions.delete(type);
+    },
   };
   page.window = page;
   vm.createContext(page);
@@ -76,6 +83,7 @@ function loadTracker(opts = {}) {
   vm.runInContext("window.parent = {};", page);
   return {
     listeners,
+    listenerOptions,
     host,
     posted,
     location,
@@ -111,19 +119,30 @@ function port() {
 }
 
 test("only the host's init gets the activity pings, whatever the app does to parent", () => {
-  const { listeners, host } = loadTracker();
+  const { listeners, listenerOptions, host } = loadTracker();
+  assert.equal(listenerOptions.get("message"), true);
   const opened = port();
   const real = port();
+  let spoofStopped = false;
   listeners.get("message")?.({
     data: { type: "maypop:activity-init" },
     source: {},
     ports: [opened],
+    stopImmediatePropagation: () => {
+      spoofStopped = true;
+    },
   });
+  assert.equal(spoofStopped, false);
+  let realStopped = false;
   listeners.get("message")?.({
     data: { type: "maypop:activity-init" },
     source: host,
     ports: [real],
+    stopImmediatePropagation: () => {
+      realStopped = true;
+    },
   });
+  assert.equal(realStopped, true);
   real.onmessage?.({ data: { type: "maypop:activity-token", token: "t1" } });
   listeners.get("pointerdown")();
   assert.deepEqual(

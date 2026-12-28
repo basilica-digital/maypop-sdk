@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { HttpError, readJsonBody, sendJson } from "./http.js";
 import { type KvPolicyAction, kvPolicyAllows } from "./kv-policy.js";
 import type { SandboxState } from "./state.js";
-import type { JsonValue, KvEntry } from "./store.js";
+import { deleteKvEntry, type JsonValue, type KvEntry } from "./store.js";
 
 export async function handleKvApi(
   state: SandboxState,
@@ -111,7 +111,9 @@ export async function handleKvApi(
           continue;
         }
         const current = data.entries[key];
-        if (mutation.name === "set") {
+        if (mutation.name === "set" || mutation.name === "seed") {
+          const seeding = mutation.name === "seed";
+          const replaced = seeding ? undefined : current;
           const value = mutation.args.value ?? null;
           if (Buffer.byteLength(JSON.stringify(value)) > 256 * 1_024) {
             reject("invalid", `the value for ${key} exceeds 262144 bytes`);
@@ -122,7 +124,7 @@ export async function handleKvApi(
             author: localViewerId(),
             updatedAt: new Date().toISOString(),
           };
-          const action: KvPolicyAction = current ? "update" : "create";
+          const action: KvPolicyAction = replaced ? "update" : "create";
           if (
             !kvPolicyAllows(
               kvPolicyRules,
@@ -130,13 +132,18 @@ export async function handleKvApi(
               key,
               localViewerId(),
               localDataRole(),
-              current,
+              replaced,
               proposed,
             )
           ) {
             reject("not_allowed", `KV policy denied ${action} for ${key}`);
             continue;
           }
+          if (
+            seeding &&
+            (Object.hasOwn(data.entries, key) || data.deleted.includes(key))
+          )
+            continue;
           data.entries[key] = proposed;
         } else if (mutation.name === "del") {
           if (
@@ -152,7 +159,7 @@ export async function handleKvApi(
             reject("not_allowed", `KV policy denied delete for ${key}`);
             continue;
           }
-          delete data.entries[key];
+          deleteKvEntry(data, key);
         } else {
           reject("invalid", `unknown KV mutation: ${mutation.name}`);
         }

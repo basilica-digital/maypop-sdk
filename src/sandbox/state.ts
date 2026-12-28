@@ -6,6 +6,7 @@ import {
   loadDevelopmentConfig,
   type SandboxMember,
   type SandboxRole,
+  type SandboxSession,
 } from "./development.js";
 import type { FeedData } from "./feed-cards.js";
 import { HttpError } from "./http.js";
@@ -169,6 +170,7 @@ export async function openSandboxState(
       role: SandboxRole;
       avatarUrl: string | null;
       anonymous: boolean;
+      session: SandboxSession;
       signInRequired: boolean;
     } {
       const configured = development.viewer;
@@ -179,6 +181,7 @@ export async function openSandboxState(
             role: "reader",
             avatarUrl: null,
             anonymous: true,
+            session: "guest",
             signInRequired: false,
           };
         }
@@ -187,6 +190,7 @@ export async function openSandboxState(
           role: "admin",
           avatarUrl: null,
           anonymous: false,
+          session: "member",
           signInRequired: false,
         };
       }
@@ -196,6 +200,7 @@ export async function openSandboxState(
           role: "reader",
           avatarUrl: configured.anonymous ? configured.avatarUrl : null,
           anonymous: true,
+          session: "guest",
           signInRequired: configured.anonymous && configured.signInGrantsWrite,
         };
       }
@@ -205,6 +210,7 @@ export async function openSandboxState(
           role: configured.signedInRole,
           avatarUrl: configured.avatarUrl,
           anonymous: false,
+          session: configured.session,
           signInRequired: false,
         };
       }
@@ -213,6 +219,7 @@ export async function openSandboxState(
         role: configured.role,
         avatarUrl: configured.avatarUrl,
         anonymous: false,
+        session: configured.session,
         signInRequired: false,
       };
     }
@@ -283,6 +290,7 @@ export async function openSandboxState(
       schemaVersion: 1,
       version: 0,
       entries: {},
+      deleted: [],
       clients: {},
       clientVersions: {},
     };
@@ -296,6 +304,7 @@ export async function openSandboxState(
     kvData.schemaVersion = 1;
     kvData.version ??= 0;
     kvData.entries ??= {};
+    kvData.deleted ??= [];
     kvData.clients ??= {};
     if (!kvData.clientVersions) {
       kvData.version += 1;

@@ -5,6 +5,32 @@ All notable changes to the Maypop SDK are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/).
 
+## 1.14.0 - 2026-12-28
+
+### Added
+
+- Server functions accept `access = "signed_in"`, and the local dev host can act as a signed-in visitor with `viewer.session` set to `"guest"` in `dev.json`.
+- `maypop.haptics` plays short tactile feedback with `impact()`, `selection()` and `notification()`: native haptics in Maypop's iPhone and Android apps, and a short vibration in browsers that support it.
+- `maypop.kv.seed(prefix, entries)` adds starter or sample entries once, after the first sync, and never replaces or restores an entry someone changed or deleted.
+- The SDK tells the Maypop app whether an app's `maypop.kv` changes are waiting to upload, uploading, saved or refused.
+- The SDK can start from a session the Maypop app saved: `maypop.kv` reads and saves on the device, then uploads when a connection returns.
+- `maypop.share()` accepts an optional `text` to send with the link, and works in Maypop's iPhone and Android apps.
+
+### Changed
+
+- The `Made with Maypop` badge links to the app's plain address and adds its referral parameters only when clicked.
+- `maypop.link.to(path)` now returns `/app/<app>/p/<path>` links inside Maypop, and older `?launchPath=` links still open.
+- The package homepage and README link to the Maypop site and documentation.
+- A `maypop.kv` change that Maypop uploads while your app is closed and refuses now shows its notice and fires `writerefused` the next time the app opens.
+- In the local dev host, an anonymous viewer who signs in as a `writer` now gets a guest session, as on a public app, so functions with `access = "member"` refuse them.
+- An app saved on the device starts up to three seconds sooner when the device is connected but Maypop doesn't answer.
+
+### Fixed
+
+- A refused request now reports the reason the server gave instead of always saying a scope is missing.
+- `maypop.kv` uploads a large offline queue in parts, refuses a write the server can't read without holding up the others, and keeps changes on the device when Maypop turns away the whole upload.
+- The `ai.image` and `ai.video` type docs now describe the higher-detail default image and which clips always include sound.
+
 ## 1.13.0 - 2026-12-22
 
 ### Changed

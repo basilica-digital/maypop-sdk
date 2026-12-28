@@ -1,3 +1,4 @@
+import { SANDBOX_LAUNCH_BASE } from "./app-frame.js";
 import type { DevelopmentMode } from "./development.js";
 import type { AppMember } from "./remote-session.js";
 import type { JsonValue } from "./store.js";
@@ -98,7 +99,7 @@ export function notificationInspectorHtml(mode: DevelopmentMode): string {
           if (note.path) {
             const open = document.createElement("a");
             open.className = "open";
-            open.href = "/?launchPath=" + encodeURIComponent(note.path);
+            open.href = "${SANDBOX_LAUNCH_BASE}" + note.path;
             open.target = "_blank";
             open.rel = "noreferrer";
             open.textContent = "Open in local app";

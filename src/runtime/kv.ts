@@ -16,6 +16,8 @@
     pausePoke: pauseKvPoke,
     resumePoke: resumeKvPoke,
     resumeSubscriptions: resumeKvSubscriptions,
+    reconnect: reconnectKv,
+    reportStatus: reportKvStatus,
     ...kv
   } = (() => {
     // ---- networked engine (lazily-loaded Replicache chunk) ----
@@ -28,6 +30,7 @@
     const subscriptions = new Set();
     let epoch = 0;
     let reconnect = null;
+    let syncStatus = null;
 
     function previewEngine(base) {
       const edits = new Map();
@@ -79,6 +82,9 @@
           deleted.add(key);
           notify(key);
         },
+        seed(key, value) {
+          if (!deleted.has(key)) this.set(key, value);
+        },
         subscribe(prefix, cb) {
           let snapshot = null;
           const listener = (key) => {
@@ -107,6 +113,17 @@
       if ((engine || engineReady) && !es && can("kv:read")) connectPoke();
     }
 
+    function reconnectEngine() {
+      resumePoke();
+      engine?.reconnect?.();
+    }
+
+    // INTENT(each port the host offers hears whether writes are unsent): the host holds a new version of the app back while this is "pending".
+    function reportStatus() {
+      if (syncStatus)
+        port?.postMessage({ type: "maypop:kv-status", status: syncStatus });
+    }
+
     function retireKv() {
       clearPreviewFiles();
       epoch++;
@@ -115,6 +132,7 @@
       engine = null;
       engineReady = null;
       initialPullSent = false;
+      syncStatus = null;
       for (const reset of subscriptions) reset();
     }
 
@@ -128,7 +146,7 @@
 
     function connectPoke() {
       if (
-        !token ||
+        !token?.token ||
         signOutState.status !== "idle" ||
         context?.kvPullIntervalMs != null
       )
@@ -198,6 +216,11 @@
           getMemberId: () => (current === epoch ? (me?.id ?? null) : null),
           pullIntervalMs: context.kvPullIntervalMs,
           getLanguage: () => language,
+          onSyncStatus: (status) => {
+            if (current !== epoch) return;
+            syncStatus = status;
+            reportStatus();
+          },
           onWriteRefused: (refusal) => {
             if (current !== epoch) return;
             for (const cb of listeners.writerefused) {
@@ -260,6 +283,8 @@
       pausePoke,
       resumePoke,
       resumeSubscriptions,
+      reconnect: reconnectEngine,
+      reportStatus,
       async start() {
         if (!can("kv:read")) return; // app without a store / scope
         await loadEngine();
@@ -284,6 +309,26 @@
           requireWrite("kv:write", "delete data");
         const eng = await loadEngine();
         if (eng) await eng.delete(key, actor);
+      },
+      async seed(prefix, entries) {
+        const rows = Object.entries(entries);
+        for (const [key] of rows) {
+          if (!key.startsWith(prefix))
+            throw new TypeError(
+              `maypop.kv.seed: "${key}" does not start with "${prefix}"`,
+            );
+        }
+        await readyPromise;
+        const canSeed = () =>
+          can("kv:read") && (templatePreview || can("kv:write"));
+        if (!canSeed()) return;
+        const current = epoch;
+        const eng = await loadEngine();
+        if (!eng) return;
+        await eng.synced();
+        if (current !== epoch || !canSeed()) return;
+        if ((await eng.list(prefix)).length) return;
+        await Promise.all(rows.map(([key, value]) => eng.seed(key, value)));
       },
       async list(opts) {
         await readyPromise;
@@ -402,7 +447,7 @@
   // worker can also be evicted and restarted independently of this page —
   // see the `maypop:request-config` reply below for that case.
   function pushCacheWorkerConfig() {
-    if (!token || !navigator.serviceWorker?.controller) return;
+    if (!token?.token || !navigator.serviceWorker?.controller) return;
     navigator.serviceWorker.controller.postMessage({
       type: "maypop:config",
       apiBase: context.apiBase,
@@ -414,7 +459,7 @@
     navigator.serviceWorker.addEventListener("message", (e) => {
       if (e.data?.type !== "maypop:request-config" || !e.ports[0]) return;
       e.ports[0].postMessage(
-        token ? { apiBase: context.apiBase, token: token.token } : null,
+        token?.token ? { apiBase: context.apiBase, token: token.token } : null,
       );
     });
   }

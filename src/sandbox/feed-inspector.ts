@@ -1,3 +1,4 @@
+import { SANDBOX_LAUNCH_BASE } from "./app-frame.js";
 import type { DevelopmentMode } from "./development.js";
 
 export function feedInspectorHtml(mode: DevelopmentMode): string {
@@ -39,7 +40,7 @@ export function feedInspectorHtml(mode: DevelopmentMode): string {
           const li = document.createElement("li");
           const link = document.createElement("a");
           link.className = "card";
-          link.href = card.path ? "/?launchPath=" + encodeURIComponent(card.path) : "/";
+          link.href = card.path ? "${SANDBOX_LAUNCH_BASE}" + card.path : "/";
           link.target = "_blank";
           link.rel = "noreferrer";
           const heading = document.createElement("h2"); heading.textContent = card.title;

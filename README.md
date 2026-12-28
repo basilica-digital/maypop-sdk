@@ -1,5 +1,7 @@
 # maypop-sdk
 
+[Maypop](https://maypop.ai/) · [Documentation](https://maypop.ai/docs/) · [Explore apps](https://maypop.ai/explore)
+
 The framework-neutral browser SDK for apps running on Maypop. It exposes the
 same object and capabilities as the hosted `/sdk/v1.js` script: identity, KV,
 Drive, AI, integrations, multiplayer, notifications, and the other APIs in the
@@ -325,6 +327,8 @@ Calling `maypop.signIn()` in this fixture upgrades the local session and
 reloads the app as the configured signed-in viewer. The local API enforces
 read-only KV, Drive, and notification scopes, so direct requests cannot bypass
 the browser SDK's permission checks.
+
+`viewer.session` picks the session a signed-in viewer gets: `"member"`, or `"guest"` for someone who opened a public app from its link. Server functions with `access = "member"` refuse a guest. It defaults to `"member"`, or to `"guest"` for an anonymous viewer whose `signedInRole` is `"writer"`.
 
 Local KV writes validate the production key and value limits. Set
 `"strictStorage": true` to additionally enforce a committed

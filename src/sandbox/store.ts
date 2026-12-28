@@ -21,9 +21,16 @@ export type KvData = {
   schemaVersion: 1;
   version: number;
   entries: Record<string, KvEntry>;
+  deleted: string[];
   clients: Record<string, number>;
   clientVersions: Record<string, number>;
 };
+
+export function deleteKvEntry(data: KvData, key: string): void {
+  if (!Object.hasOwn(data.entries, key)) return;
+  delete data.entries[key];
+  if (!data.deleted.includes(key)) data.deleted.push(key);
+}
 
 export type DriveFile = {
   id: string;

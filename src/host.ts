@@ -11,14 +11,22 @@
  */
 import { mountMaypopBadge } from "./shell-badge";
 import { offerInstall } from "./shell-install";
+import {
+  initFor,
+  parseSavedLaunch,
+  shellStateAfter,
+  viewerMatchingScopes,
+} from "./shell-launch";
 import { fitAppFrame } from "./shell-layout";
 import { shellConnectsMcp } from "./shell-mcp-connect";
 import { shellOpensApps } from "./shell-open-app";
 import { answerPermissionRequests } from "./shell-permission-card";
 import { shellAsksForApp } from "./shell-permissions";
 import { refusePurchase } from "./shell-purchases";
+import { shellShares } from "./shell-share";
 import { maypopAppUrl, shellSignedOut } from "./shell-signed-out";
 import { watchForAppUpdates } from "./shell-update-check";
+import { updateGate } from "./shell-update-gate";
 
 (() => {
   const cfg = window.__MAYPOP_SHELL__;
@@ -100,16 +108,42 @@ import { watchForAppUpdates } from "./shell-update-check";
     statusEl.append(link);
   }
 
+  let launch = null;
+  let state = { status: "opening" };
+  const gate = updateGate(() => state.status === "offline");
+  window.__maypopWhenSaved = gate.whenSaved;
+
+  // INTENT(a renewal that never answers does not stop the next one): every renewal is shared, so a hung one would hold up all that follow.
+  async function withAccessDeadline(ask) {
+    if (!launch && state.status === "opening") return ask();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), ACCESS_DEADLINE_MS);
+    try {
+      return await ask(controller.signal);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function accessFromCookie() {
+    return withAccessDeadline(requestAccess);
+  }
+
+  function accessAsGuest() {
+    return withAccessDeadline(requestGuestAccess);
+  }
+
   /**
    * Cookie → short-lived access token + init context.
    * @returns {{ kind: 'ok', session: object } | { kind: 'revoked' } | { kind: 'transient' }}
    */
-  async function accessFromCookie() {
+  async function requestAccess(signal) {
     let res: Response;
     try {
       res = await fetch(appPath("/_maypop/session/access"), {
         method: "POST",
         credentials: "same-origin",
+        ...(signal ? { signal } : {}),
       });
     } catch {
       return { kind: "transient" };
@@ -127,6 +161,7 @@ import { watchForAppUpdates } from "./shell-update-check";
             appId: data.appId,
             appName: data.appName,
             previewMode: data.previewMode,
+            me: data.me,
           },
         };
       } catch {
@@ -137,12 +172,13 @@ import { watchForAppUpdates } from "./shell-update-check";
     return { kind: "transient" };
   }
 
-  async function accessAsGuest() {
+  async function requestGuestAccess(signal) {
     let res: Response;
     try {
       res = await fetch(appPath("/_maypop/guest-session"), {
         method: "POST",
         credentials: "same-origin",
+        ...(signal ? { signal } : {}),
       });
     } catch {
       return { kind: "transient" };
@@ -180,6 +216,9 @@ import { watchForAppUpdates } from "./shell-update-check";
   const INIT_DEADLINE_MS = 30_000;
   const INIT_KEEPALIVE_MS = 5000;
   const TRANSIENT_REFRESH_RETRY_MS = 15_000;
+  const SAVED_ACCESS_BUDGET_MS = 250;
+  const SAVED_REVISION_BUDGET_MS = 3000;
+  const ACCESS_DEADLINE_MS = 30_000;
 
   const THEME_BG = { light: "#f6f3f0", dark: "#08090b" };
 
@@ -259,15 +298,16 @@ import { watchForAppUpdates } from "./shell-update-check";
   const openApp = shellOpensApps(window);
   const connectMcp = shellConnectsMcp(window);
 
-  function startHandshake(session) {
-    let port = null;
+  let port = null;
+  let offeredPort = null;
+  // Single proactive-refresh handle for this handshake — cleared before
+  // each new maypop:ready so iframe reloads don't stack orphaned loops.
+  let refreshTimer = null;
+
+  function startHandshake(appId) {
     let attempt = 0;
     let startedAt = Date.now();
     let timer = null;
-    // Single proactive-refresh handle for this handshake — cleared before
-    // each new maypop:ready so iframe reloads don't stack orphaned loops.
-    let refreshTimer = null;
-    const alive = true;
 
     // One id. The two legacy names an app reads — `maypop.app.publicationId`
     // and `.templateId` — are produced by the SDK's own getter in `v1.js`,
@@ -277,21 +317,15 @@ import { watchForAppUpdates } from "./shell-update-check";
     const maypopUrl = maypopAppUrl(cfg.maypopOrigin, cfg.appId);
     const appUrl = surfaceAppUrl() ?? maypopUrl;
     const context = {
-      appId: session.appId,
+      appId,
       apiBase: cfg.apiBase,
       ...(appUrl ? { appUrl } : {}),
+      ...(window.ReactNativeWebView ? { nativeHaptics: true } : {}),
     };
-
-    function clearRefreshTimer() {
-      if (refreshTimer !== null) {
-        clearTimeout(refreshTimer);
-        refreshTimer = null;
-      }
-    }
 
     function openSignIn() {
       if (
-        session.source !== "guest" ||
+        state.session?.source !== "guest" ||
         window.ReactNativeWebView ||
         !maypopUrl
       ) {
@@ -312,23 +346,32 @@ import { watchForAppUpdates } from "./shell-update-check";
       }
     }
 
+    function kvReported(status) {
+      gate.reported(status);
+      const { previewMode } = state.session ?? state.launch ?? {};
+      if (previewMode !== "template_sandbox")
+        tellNative("kv-status", { status });
+    }
+
+    const share = shellShares(window, (message) => {
+      for (const target of new Set([port, offeredPort])) {
+        try {
+          target?.postMessage(message);
+        } catch {}
+      }
+    });
+
     function postInit() {
-      if (!alive || !frame?.contentWindow) return;
+      if (state.status === "revoked" || !frame?.contentWindow) return;
       const channel = new MessageChannel();
-      const tokenMsg = {
-        token: session.token,
-        expiresIn: session.expiresIn,
-        scopes: session.scopes,
-      };
+      offeredPort = channel.port1;
       try {
         postLanguage();
         frame.contentWindow.postMessage(
           {
             type: "maypop:init",
             context,
-            token: tokenMsg,
-            previewMode: session.previewMode,
-            ...(session.signInRequired ? { signInRequired: true } : {}),
+            ...initFor(state),
           },
           window.location.origin,
           [channel.port2],
@@ -352,11 +395,16 @@ import { watchForAppUpdates } from "./shell-update-check";
           }
           port = channel.port1;
           setStatus("");
-          serveRefreshes(port, session);
+          gate.sdkReady();
+          serveRefreshes(port);
+          return;
+        }
+        if (data.type === "maypop:kv-status") {
+          kvReported(data.status);
           return;
         }
         if (data.type === "maypop:refresh") {
-          void handleRefresh(channel.port1, session);
+          void renewAccess(channel.port1);
           return;
         }
         if (data.type === "maypop:sign-in") {
@@ -371,13 +419,17 @@ import { watchForAppUpdates } from "./shell-update-check";
           tellNative("topic-follow", data);
           return;
         }
+        if (data.type === "maypop:haptics") {
+          tellNative("haptics", { haptic: data.haptic });
+          return;
+        }
         if (data.type === "maypop:open-app") openApp(channel.port1, data);
+        if (data.type === "maypop:share") share(data);
         if (data.type === "maypop:mcp-connect") connectMcp(channel.port1, data);
       };
     }
 
     function schedule() {
-      if (!alive) return;
       const elapsed = Date.now() - startedAt;
       let delay: number;
       if (attempt < INIT_FAST_ATTEMPTS) delay = INIT_FAST_MS;
@@ -393,6 +445,7 @@ import { watchForAppUpdates } from "./shell-update-check";
     window.addEventListener("message", (ev) => {
       if (ev.source !== frame?.contentWindow) return;
       if (ev.data?.type === "maypop:hello") {
+        gate.documentOpened();
         attempt = 0;
         startedAt = Date.now();
         if (timer) clearTimeout(timer);
@@ -412,11 +465,14 @@ import { watchForAppUpdates } from "./shell-update-check";
       setStatus("");
     });
 
-    function serveRefreshes(port, session) {
-      clearRefreshTimer();
+    function serveRefreshes(port) {
       port.onmessage = (ev) => {
         if (ev.data?.type === "maypop:refresh") {
-          void handleRefresh(port, session);
+          void renewAccess(port);
+          return;
+        }
+        if (ev.data?.type === "maypop:kv-status") {
+          kvReported(ev.data.status);
           return;
         }
         if (ev.data?.type === "maypop:sign-in") {
@@ -431,19 +487,14 @@ import { watchForAppUpdates } from "./shell-update-check";
           tellNative("topic-follow", ev.data);
           return;
         }
+        if (ev.data?.type === "maypop:haptics") {
+          tellNative("haptics", { haptic: ev.data.haptic });
+          return;
+        }
         if (refusePurchase(ev.data, port, !!window.ReactNativeWebView)) return;
         if (ev.data?.type === "maypop:open-app") openApp(port, ev.data);
+        if (ev.data?.type === "maypop:share") share(ev.data);
         if (ev.data?.type === "maypop:mcp-connect") connectMcp(port, ev.data);
-      };
-      const scheduleRefresh = (delayMs) => {
-        const ms = delayMs ?? Math.max((session.expiresIn - 60) * 1000, 5000);
-        refreshTimer = setTimeout(async () => {
-          const outcome = await handleRefresh(port, session);
-          if (!alive || outcome === "revoked") return;
-          scheduleRefresh(
-            outcome === "transient" ? TRANSIENT_REFRESH_RETRY_MS : undefined,
-          );
-        }, ms);
       };
       scheduleRefresh();
     }
@@ -452,49 +503,107 @@ import { watchForAppUpdates } from "./shell-update-check";
     schedule();
   }
 
-  async function handleRefresh(port, session) {
-    const result =
-      session.source === "guest"
-        ? await accessAsGuest()
-        : await accessFromCookie();
-    if (result.kind === "ok") {
-      session.token = result.session.token;
-      session.expiresIn = result.session.expiresIn;
-      session.scopes = result.session.scopes;
-      session.previewMode = result.session.previewMode;
-      session.signInRequired = result.session.signInRequired === true;
-      try {
-        port.postMessage({
-          type: "maypop:token",
-          token: result.session.token,
-          expiresIn: result.session.expiresIn,
-          scopes: result.session.scopes,
-          previewMode: session.previewMode,
-          ...(session.source === "guest"
-            ? { signInRequired: session.signInRequired }
-            : {}),
-        });
-      } catch {
-        /* closed */
-      }
-      return result.kind;
-    }
-    if (result.kind === "revoked") {
-      try {
-        port.postMessage({ type: "maypop:revoked" });
-      } catch {
-        /* closed */
-      }
-      showSignedOut(true);
-    }
-    return result.kind;
+  function scheduleRefresh(delayMs) {
+    clearTimeout(refreshTimer);
+    if (state.status !== "online" || !port) return;
+    const ms = delayMs ?? Math.max((state.session.expiresIn - 60) * 1000, 5000);
+    refreshTimer = setTimeout(async () => {
+      const outcome = await renewAccess(port);
+      if (outcome === "revoked") return;
+      scheduleRefresh(
+        outcome === "transient" ? TRANSIENT_REFRESH_RETRY_MS : undefined,
+      );
+    }, ms);
   }
 
-  const { startUpdateCheck, loadedRevision } = watchForAppUpdates({
-    appPath,
-    frame,
-    iframeSrcForRevision,
-  });
+  function tellApp(ports, message) {
+    for (const target of new Set([...ports, port, offeredPort])) {
+      try {
+        target?.postMessage(message);
+      } catch {
+        /* closed */
+      }
+    }
+  }
+
+  let renewal = null;
+  const askingPorts = new Set();
+
+  // INTENT(simultaneous reconnect triggers send one access request): the app, the timer and the network can all ask at once.
+  function renewAccess(asking) {
+    if (state.status === "revoked") return Promise.resolve("revoked");
+    if (asking) askingPorts.add(asking);
+    if (!renewal) {
+      answerWith(
+        state.session?.source === "guest"
+          ? accessAsGuest()
+          : accessFromCookie(),
+      );
+    }
+    return renewal;
+  }
+
+  function answerWith(access) {
+    renewal = access.then((answer) => {
+      renewal = null;
+      return settleAccess(answer);
+    });
+  }
+
+  function settleAccess(answer) {
+    const before = state;
+    state = shellStateAfter(before, answer, launch);
+    if (state.status !== before.status) {
+      console.log(`[maypop:shell] ${before.status} -> ${state.status}`);
+    }
+    const ports = [...askingPorts];
+    askingPorts.clear();
+    if (state.status === "revoked") {
+      tellApp(ports, { type: "maypop:revoked" });
+      showSignedOut(before.status !== "opening");
+      return "revoked";
+    }
+    if (answer.kind !== "ok") return answer.kind;
+    const { session } = state;
+    tellApp(ports, {
+      type: "maypop:token",
+      token: session.token,
+      expiresIn: session.expiresIn,
+      scopes: session.scopes,
+      previewMode: session.previewMode,
+      ...viewerMatchingScopes(session),
+      ...(session.source === "guest"
+        ? { signInRequired: session.signInRequired }
+        : {}),
+    });
+    if (before.status === "offline") {
+      scheduleRefresh();
+      gate.whenSaved(checkForAppUpdate);
+    }
+    return answer.kind;
+  }
+
+  function reconnectWhenPossible() {
+    const reconnect = () => {
+      if (state.status === "offline") void renewAccess();
+    };
+    window.addEventListener("online", reconnect);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") reconnect();
+    });
+    const retry = setInterval(() => {
+      if (state.status === "offline") reconnect();
+      else clearInterval(retry);
+    }, TRANSIENT_REFRESH_RETRY_MS);
+  }
+
+  const { startUpdateCheck, loadedRevision, checkForAppUpdate } =
+    watchForAppUpdates({
+      appPath,
+      frame,
+      iframeSrcForRevision,
+      whenSaved: gate.whenSaved,
+    });
   const install = offerInstall({ installEl, installBtn, installDismiss });
   if (cfg.showBadge === true) {
     mountMaypopBadge(window, {
@@ -512,22 +621,21 @@ import { watchForAppUpdates } from "./shell-update-check";
   // ── boot ────────────────────────────────────────────────────────────────
 
   async function initialAccess() {
+    const hasNativeBridge = () =>
+      Boolean(window.__maypopNativeSession) ||
+      typeof window.__maypopSession === "function";
     const awaitingBridge =
-      window.ReactNativeWebView && typeof window.__maypopSession !== "function";
+      !launch && window.ReactNativeWebView && !hasNativeBridge();
     const result = await accessFromCookie();
     if (result.kind !== "revoked") return result;
     if (!awaitingBridge) {
       return window.ReactNativeWebView ? result : accessAsGuest();
     }
 
-    for (
-      let attempt = 0;
-      attempt < 100 && typeof window.__maypopSession !== "function";
-      attempt++
-    ) {
+    for (let attempt = 0; attempt < 100 && !hasNativeBridge(); attempt++) {
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
-    return typeof window.__maypopSession === "function"
+    return hasNativeBridge()
       ? accessFromCookie()
       : { kind: "native-bridge-timeout" };
   }
@@ -546,25 +654,17 @@ import { watchForAppUpdates } from "./shell-update-check";
     statusEl.append(link);
   }
 
-  async function boot() {
-    setStatus("Opening…");
-    const result = await initialAccess();
-    if (result.kind === "revoked") {
-      showSignedOut(false);
-      return;
-    }
-    if (
-      result.kind === "transient" ||
-      result.kind === "native-bridge-timeout"
-    ) {
-      setStatus("Could not open app. Check your connection and reload.");
-      if (result.kind === "native-bridge-timeout") showShellReload();
-      return;
-    }
-    const session = result.session;
-    if (session.appName) document.title = session.appName;
+  function withinSavedBudget(work, ms, fallback) {
+    if (!launch) return work;
+    return Promise.race([
+      work,
+      new Promise((resolve) => {
+        setTimeout(() => resolve(fallback), ms);
+      }),
+    ]);
+  }
 
-    let bootCid = null;
+  async function liveRevision() {
     try {
       const res = await fetch(appPath("/_maypop/revision"), {
         cache: "no-store",
@@ -572,17 +672,52 @@ import { watchForAppUpdates } from "./shell-update-check";
       if (res.ok && res.headers.get("content-type")?.includes("json")) {
         const data = await res.json();
         if (typeof data.contentCid === "string" && data.contentCid) {
-          bootCid = data.contentCid;
-          loadedRevision(bootCid);
+          return data.contentCid;
         }
       }
     } catch {
       // Bare `/?shell=1` is origin no-store when apps CDN is on.
     }
+    return null;
+  }
+
+  async function boot() {
+    setStatus("Opening…");
+    launch = parseSavedLaunch(window.__maypopOfflineLaunch, cfg.appId);
+    if (!launch) delete window.__maypopOfflineLaunch;
+
+    const access = initialAccess();
+    const late = { kind: "transient" };
+    const result = await withinSavedBudget(
+      access,
+      SAVED_ACCESS_BUDGET_MS,
+      late,
+    );
+    settleAccess(result);
+    if (state.status === "revoked") return;
+    if (state.status === "opening") {
+      setStatus("Could not open app. Check your connection and reload.");
+      if (result.kind === "native-bridge-timeout") showShellReload();
+      return;
+    }
+    if (result === late) answerWith(access);
+    if (state.status === "offline") reconnectWhenPossible();
+    const { appId, appName } = state.session ?? state.launch;
+    if (appName) document.title = appName;
+
+    const bootCid =
+      state.status === "offline"
+        ? launch.contentCid
+        : ((await withinSavedBudget(
+            liveRevision(),
+            SAVED_REVISION_BUDGET_MS,
+            null,
+          )) ?? launch?.contentCid);
+    if (bootCid) loadedRevision(bootCid);
 
     frame.hidden = false;
     frame.src = iframeSrcForRevision(bootCid);
-    startHandshake(session);
+    startHandshake(appId);
     startUpdateCheck();
 
     if (!standalone) {

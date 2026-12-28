@@ -1,157 +1,8 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import vm from "node:vm";
 
-import { FakeStyleSheet, fakePage } from "./fake-dom.mjs";
-
-const HOST_JS = await readFile(
-  new URL("../dist/host.js", import.meta.url),
-  "utf8",
-);
-const APP = "0b6f8d1e-3c1a-4a51-9f7e-2d4c8b0e9a11";
-
-/** Answers any property read or call with itself: the page parts the boot path touches but these tests don't read. */
-const inert = new Proxy(() => {}, {
-  get: (_, key) => (key === Symbol.toPrimitive ? () => "" : inert),
-  set: () => true,
-  apply: () => inert,
-  construct: () => inert,
-});
-
-function element(extra = {}) {
-  return new Proxy(
-    {
-      hidden: false,
-      textContent: "",
-      children: [],
-      append(c) {
-        this.children.push(c);
-      },
-      ...extra,
-    },
-    { get: (t, k) => (k in t ? t[k] : inert) },
-  );
-}
-
-/**
- * Runs the built shell host in a page with `fetch` given. Returns the status
- * line, what the app frame's port received, and a way to send it messages.
- */
-function shellPage({ fetch, nativeView, config = {}, dom, framed = true }) {
-  let statusDisplay = nativeView ? "none" : "flex";
-  const status = element({
-    style: {
-      setProperty(name, value, priority) {
-        if (name === "display" && priority === "important")
-          statusDisplay = value;
-      },
-    },
-  });
-  Object.defineProperty(status, "display", { get: () => statusDisplay });
-  let reloads = 0;
-  const assignedUrls = [];
-  const update = element({ hidden: true });
-  const timers = [];
-  const port = {
-    onmessage: null,
-    sent: [],
-    postMessage(m) {
-      this.sent.push(m);
-    },
-  };
-  const messages = [];
-  const navigations = [];
-  const frame = element({
-    contentWindow: { postMessage: (message) => messages.push(message) },
-    addEventListener() {},
-  });
-  Object.defineProperty(frame, "src", {
-    set: (value) => navigations.push(value),
-  });
-  const elements = { status, app: frame, update, ...dom?.elements };
-  const document = new Proxy(
-    {
-      getElementById: (id) => elements[id] ?? null,
-      createElement: () => ({}),
-      querySelector: () => null,
-      querySelectorAll: () => [],
-      ...(dom && {
-        createElement: dom.document.createElement,
-        createElementNS: dom.document.createElementNS,
-        documentElement: dom.document.documentElement,
-        body: dom.document.body,
-      }),
-    },
-    { get: (t, k) => (k in t ? t[k] : inert) },
-  );
-  const window = {
-    __MAYPOP_SHELL__: {
-      apiBase: "https://api.maypop.example",
-      mount: "",
-      maypopOrigin: "https://maypop.example",
-      appId: APP,
-      ...config,
-    },
-    MutationObserver: dom?.MutationObserver,
-    CSSStyleSheet: dom && FakeStyleSheet,
-    location: {
-      href: "https://app.example/_maypop/shell",
-      search: "",
-      origin: "https://app.example",
-      reload: () => reloads++,
-      assign: (url) => assignedUrls.push(String(url)),
-    },
-    document,
-    navigator: { userAgent: "test" },
-    top: {},
-    ReactNativeWebView: nativeView,
-    matchMedia: () => ({ matches: false, addEventListener() {} }),
-    addEventListener() {},
-    getComputedStyle: () => ({ paddingTop: "0" }),
-    screen: { width: 390, height: 844 },
-    innerHeight: 844,
-    history: { replaceState() {} },
-    setTimeout: (callback, ms) => timers.push({ callback, ms }),
-    clearTimeout() {},
-    setInterval: () => 0,
-    MessageChannel: class {
-      port1 = port;
-      port2 = {};
-    },
-    fetch,
-    console: { error() {}, warn() {}, log() {} },
-    URL,
-    URLSearchParams,
-    Response,
-    Promise,
-    JSON,
-  };
-  window.window = window;
-  window.self = window;
-  if (!framed) window.top = window;
-  vm.runInNewContext(HOST_JS, window);
-  return {
-    status,
-    port,
-    update,
-    timers,
-    window,
-    messages,
-    navigations,
-    assignedUrls,
-    reloads: () => reloads,
-  };
-}
-
-const settle = () => new Promise((r) => setTimeout(r, 20));
-
-function json(body, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "content-type": "application/json" },
-  });
-}
+import { fakePage } from "./fake-dom.mjs";
+import { APP, json, settle, shellPage } from "./shell-page.mjs";
 
 // A web tab opened onto the shell address has no cookie, so the shell's
 // access request is refused. The page must link to the app in Maypop, not
@@ -273,6 +124,56 @@ test("a bridge arriving during the last wait interval still opens the native app
 
   assert.deepEqual(page.navigations, ["/?v=live&shell=1"]);
   assert.deepEqual(page.status.children, []);
+});
+
+test("a native shell with an HttpOnly cookie opens in one access request without __maypopSession", async () => {
+  let accessCalls = 0;
+  const page = shellPage({
+    fetch: async (url) => {
+      if (String(url).includes("/_maypop/session/access")) {
+        accessCalls += 1;
+        return json({
+          sessionId: "s",
+          token: "access-token",
+          expiresIn: 3600,
+          scopes: "kv:read",
+          appId: APP,
+          appName: "App",
+        });
+      }
+      if (String(url).includes("/_maypop/revision")) {
+        return json({ contentCid: "live-cid" });
+      }
+      return new Response(null, { status: 404 });
+    },
+    nativeView: { postMessage() {} },
+  });
+  await settle();
+
+  assert.equal(accessCalls, 1);
+  assert.equal(page.window.__maypopSession, undefined);
+  assert.deepEqual(page.navigations, ["/?v=live-cid&shell=1"]);
+});
+
+test("a native shell refusal with __maypopNativeSession stops immediately without waiting for __maypopSession", async () => {
+  let accessCalls = 0;
+  const page = shellPage({
+    fetch: async (url) => {
+      if (String(url).includes("/_maypop/session/access")) {
+        accessCalls += 1;
+        return new Response(null, { status: 401 });
+      }
+      return new Response(null, { status: 404 });
+    },
+    nativeView: { postMessage() {} },
+  });
+  page.window.__maypopNativeSession = true;
+  page.timers.shift()?.callback();
+  await settle();
+
+  assert.equal(accessCalls, 2);
+  assert.deepEqual(page.navigations, []);
+  assert.deepEqual(page.timers, []);
 });
 
 // The native app view hides the shell's status line and recovers from a
@@ -427,6 +328,125 @@ test("an AI limit and a topic follow in the native app view reach the native hos
   ]);
 });
 
+test("a share in the native app view reaches the native host and its answer reaches the app", async () => {
+  const toNative = [];
+  const { port, window } = shellPage({
+    fetch: async (url) =>
+      String(url).includes("/_maypop/session/access")
+        ? json({
+            sessionId: "s",
+            token: "t",
+            expiresIn: 3600,
+            scopes: [],
+            appId: APP,
+            appName: "App",
+          })
+        : new Response(null, { status: 404 }),
+    nativeView: { postMessage: (m) => toNative.push(JSON.parse(m)) },
+  });
+  await settle();
+  port.onmessage({ data: { type: "maypop:ready" } });
+  const share = { path: "/day/3", title: "Tides", text: "High at noon" };
+  port.onmessage({ data: { type: "maypop:share", id: "share-0", ...share } });
+  port.onmessage({ data: { type: "maypop:share", id: "share-1", ...share } });
+  assert.deepEqual(toNative, [
+    { type: "share", id: "share-0", ...share },
+    { type: "share", id: "share-1", ...share },
+  ]);
+  assert.deepEqual(port.sent, []);
+
+  window.__maypopShareAnswer({ id: "share-0" });
+  window.__maypopShareAnswer({
+    id: "share-1",
+    code: "maypop/error",
+    error: "no sheet",
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(port.sent)), [
+    { type: "maypop:share-done", id: "share-0" },
+    {
+      type: "maypop:share-error",
+      id: "share-1",
+      code: "maypop/error",
+      error: "no sheet",
+    },
+  ]);
+});
+
+const signedInShell = (nativeView) =>
+  shellPage({
+    fetch: async (url) =>
+      String(url).includes("/_maypop/session/access")
+        ? json({
+            sessionId: "s",
+            token: "t",
+            expiresIn: 3600,
+            scopes: [],
+            appId: APP,
+            appName: "App",
+          })
+        : new Response(null, { status: 404 }),
+    nativeView,
+  });
+
+test("an app's haptics reach the native host before and after it is ready", async () => {
+  const toNative = [];
+  const { port, messages } = signedInShell({
+    postMessage: (m) => toNative.push(JSON.parse(m)),
+  });
+  await settle();
+  const init = messages.find((m) => m.type === "maypop:init");
+  assert.equal(init.context.nativeHaptics, true);
+  port.onmessage({ data: { type: "maypop:haptics", haptic: "selection" } });
+  port.onmessage({ data: { type: "maypop:ready" } });
+  port.onmessage({ data: { type: "maypop:haptics", haptic: "impact-soft" } });
+  assert.deepEqual(
+    toNative.filter((m) => m.type === "haptics"),
+    [
+      { type: "haptics", haptic: "selection" },
+      { type: "haptics", haptic: "impact-soft" },
+    ],
+  );
+});
+
+test("a shell in a browser leaves haptics to the app", async () => {
+  const { messages } = signedInShell(undefined);
+  await settle();
+  const init = messages.find((m) => m.type === "maypop:init");
+  assert.equal("nativeHaptics" in init.context, false);
+});
+
+test("a share answered after the shell offered the app a new port still reaches the app", async () => {
+  const { port, ports, timers, window } = shellPage({
+    fetch: async (url) =>
+      String(url).includes("/_maypop/session/access")
+        ? json({
+            sessionId: "s",
+            token: "t",
+            expiresIn: 3600,
+            scopes: [],
+            appId: APP,
+            appName: "App",
+          })
+        : new Response(null, { status: 404 }),
+    nativeView: { postMessage() {} },
+  });
+  await settle();
+  port.onmessage({ data: { type: "maypop:ready" } });
+  for (const id of ["share-0", "share-1"])
+    port.onmessage({ data: { type: "maypop:share", id, path: "/day/3" } });
+
+  timers.find((timer) => timer.ms === 300).callback();
+  assert.equal(ports.length, 2);
+  window.__maypopShareAnswer({ id: "share-0" });
+  ports[1].onmessage({ data: { type: "maypop:ready" } });
+  window.__maypopShareAnswer({ id: "share-1" });
+
+  assert.deepEqual(JSON.parse(JSON.stringify(ports[1].sent)), [
+    { type: "maypop:share-done", id: "share-0" },
+    { type: "maypop:share-done", id: "share-1" },
+  ]);
+});
+
 const BADGE_URL =
   "https://maypop.ai/?utm_source=maypop_badge&utm_medium=published_app&utm_campaign=made_with_maypop&utm_content=tide-pools";
 
@@ -448,12 +468,12 @@ function badgeShell({ showBadge, nativeView, framed = false }) {
   return dom;
 }
 
-test("the shell shows the badge only when the app's config asks for it", () => {
+test("the shell shows the badge with an untracked address only when the app's config asks for it", () => {
   const shown = badgeShell({ showBadge: true }).badge();
   assert.ok(shown);
   assert.equal(
     shown.shadow.find((node) => node.tagName === "a").href,
-    BADGE_URL,
+    "https://maypop.ai/",
   );
   assert.equal(badgeShell({ showBadge: false }).badge(), null);
   assert.equal(
@@ -643,4 +663,48 @@ test("the shell retries a transient guest refresh failure after 15s before the t
       signInRequired: false,
     },
   ]);
+});
+
+test("a renewal that never answers does not stop the next one", async () => {
+  for (const kind of ["signed-in", "guest"]) {
+    const path =
+      kind === "guest" ? "/_maypop/guest-session" : "/_maypop/session/access";
+    const granted = (token) =>
+      json(
+        kind === "guest"
+          ? { appId: APP, token: { token, expiresIn: 300, scopes: "" } }
+          : { appId: APP, token, expiresIn: 300, scopes: "" },
+      );
+    let renew = async () => granted("first");
+    const page = shellPage({
+      fetch: async (url, init) => {
+        if (String(url) === path) return renew(init);
+        if (String(url).includes("/_maypop/session/access"))
+          return new Response(null, { status: 401 });
+        return json({ contentCid: "live" });
+      },
+    });
+    await settle();
+    page.port.onmessage({ data: { type: "maypop:ready" } });
+
+    renew = (init) =>
+      new Promise((_resolve, reject) => {
+        init.signal?.addEventListener("abort", () =>
+          reject(init.signal.reason),
+        );
+      });
+    page.port.onmessage({ data: { type: "maypop:refresh" } });
+    await settle();
+    page.timers.find((timer) => timer.ms === 30_000)?.callback();
+    await settle();
+
+    renew = async () => granted("second");
+    page.port.onmessage({ data: { type: "maypop:refresh" } });
+    await settle();
+    assert.deepEqual(
+      page.port.sent.map((message) => message.token),
+      ["second"],
+      kind,
+    );
+  }
 });

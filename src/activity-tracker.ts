@@ -224,6 +224,7 @@
       !e.ports[0]
     )
       return;
+    e.stopImmediatePropagation?.();
     if (port) {
       try {
         port.close();
@@ -239,7 +240,7 @@
       }
     };
   }
-  addEventListener("message", onInit);
+  addEventListener("message", onInit, true);
 
   function sayHello() {
     if (!host || host === window) return;

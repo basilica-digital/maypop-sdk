@@ -8,6 +8,7 @@
     "src/{index,react,next,rsbuild,sandbox,vite,host}.ts!",
     "src/{activity-tracker,ambient-palette,app-cache-sw,badge}.ts!",
     "src/{agent,kv}/index.ts!",
+    "src/kv/drain-page.ts!",
     // Joined from src/runtime/ and src/v1/ by join.mjs; published as source.
     "src/{runtime,v1}.ts!",
     "src/type-tests/*.ts",

@@ -31,7 +31,21 @@
 // script versioning). `CACHE_NAME_PREFIX` groups every version this worker
 // has ever used, so `activate` can find and drop the superseded ones below.
 const CACHE_NAME_PREFIX = "maypop-app-cache-";
-const CACHE_NAME = `${CACHE_NAME_PREFIX}v1`;
+const CACHE_NAME = `${CACHE_NAME_PREFIX}v2`;
+const UPLOAD_CSP = "default-src 'none'; sandbox";
+const SAFE_INLINE_IMAGE_TYPES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/jpg",
+  "image/webp",
+  "image/gif",
+  "image/avif",
+  "image/bmp",
+  "image/tiff",
+  "image/x-icon",
+  "image/vnd.microsoft.icon",
+]);
+const MEDIA_TOKEN = /^[0-9a-z+.-]+\/[0-9a-z+.-]+$/;
 // INTENT(a file served from another revision is not stored under the requested one): `v` names a bundle revision, and the host answers with whichever revision is live, naming it in the ETag.
 const BUNDLE_CACHE_NAME = `${CACHE_NAME_PREFIX}bundles-v1`;
 const CURRENT_CACHES = new Set([CACHE_NAME, BUNDLE_CACHE_NAME]);
@@ -149,11 +163,73 @@ async function signedUrlFor(cfg, cid) {
   return body.url;
 }
 
+function isActiveDocumentType(lower) {
+  return (
+    lower.includes("html") ||
+    lower.includes("+xml") ||
+    lower.endsWith("/xml") ||
+    lower.includes("javascript") ||
+    lower.includes("ecmascript") ||
+    lower.startsWith("multipart/") ||
+    lower.startsWith("message/") ||
+    lower === "text/xsl" ||
+    lower === "application/x-shockwave-flash"
+  );
+}
+
+function isSafeInlineMedia(lower) {
+  if (!MEDIA_TOKEN.test(lower) || isActiveDocumentType(lower)) return false;
+  return (
+    SAFE_INLINE_IMAGE_TYPES.has(lower) ||
+    lower.startsWith("audio/") ||
+    lower.startsWith("video/") ||
+    lower.startsWith("font/")
+  );
+}
+
+function hardenUploadResponse(response, isNavigate) {
+  const headers = new Headers(response.headers);
+  const rawType = (headers.get("content-type") ?? "").trim();
+  const baseType = rawType.split(";")[0].trim().toLowerCase();
+
+  let contentType = "application/octet-stream";
+  let disposition = "attachment";
+  if (!rawType) {
+    contentType = "application/octet-stream";
+    disposition = "attachment";
+  } else if (baseType === "image/svg+xml") {
+    contentType = "image/svg+xml";
+    disposition = "attachment";
+  } else if (isActiveDocumentType(baseType) || !MEDIA_TOKEN.test(baseType)) {
+    contentType = "application/octet-stream";
+    disposition = "attachment";
+  } else if (!isNavigate && isSafeInlineMedia(baseType)) {
+    contentType = rawType;
+    disposition = "inline";
+  } else {
+    contentType = rawType;
+    disposition = "attachment";
+  }
+
+  headers.set("Content-Type", contentType);
+  headers.set("Content-Disposition", disposition);
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set("Content-Security-Policy", UPLOAD_CSP);
+
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
 async function handleUpload(event, cid) {
   const isRange = event.request.headers.has("range");
-  if (!isRange) {
-    const cached = await caches.match(event.request);
-    if (cached) return cached;
+  const isNavigate = event.request.mode === "navigate";
+  const cache = !isRange ? await caches.open(CACHE_NAME) : null;
+  if (cache) {
+    const cached = await cache.match(event.request);
+    if (cached) return hardenUploadResponse(cached, isNavigate);
   }
 
   const cfg = await ensureConfig(event.clientId);
@@ -170,14 +246,19 @@ async function handleUpload(event, cid) {
   const range = event.request.headers.get("range");
   if (range) upstreamHeaders.Range = range;
   const upstream = await fetch(signedUrl, { headers: upstreamHeaders });
+  const hardened = hardenUploadResponse(upstream, isNavigate);
 
   // Never cache partial content — caching a byte range under the plain
   // request key would corrupt the next full-file read.
-  if (isRange || upstream.status === 206 || !upstream.ok) return upstream;
+  if (isRange || upstream.status === 206 || !upstream.ok || !cache) {
+    return hardened;
+  }
 
-  const cache = await caches.open(CACHE_NAME);
-  cache.put(event.request, upstream.clone()).catch(() => {}); // best-effort
-  return upstream;
+  const cacheEntry = isNavigate
+    ? hardenUploadResponse(hardened.clone(), false)
+    : hardened.clone();
+  cache.put(event.request, cacheEntry).catch(() => {}); // best-effort
+  return hardened;
 }
 
 function isVersionedBundleUrl(url) {

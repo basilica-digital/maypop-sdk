@@ -11,6 +11,7 @@ import {
   type LocalFunctionDefinition,
   loadManifestFunctions,
   permitsCaller,
+  requireCaller,
   toListedFunction,
   validateFunctionInput,
 } from "./function-config.js";
@@ -163,9 +164,7 @@ export function localFunctions(root: string, state: SandboxState) {
     body: MaypopExecution | { code: "invalid_input"; message: string };
   }> {
     const who = callerPersona(state);
-    if (!permitsCaller(fn, who)) {
-      throw new HttpError(403, "Function access denied");
-    }
+    requireCaller(fn, who);
     const validationError = validateFunctionInput(fn, input);
     if (validationError) {
       return {
