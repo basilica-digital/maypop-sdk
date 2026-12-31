@@ -178,6 +178,10 @@ test("links an app builds on its own domain open it on Maypop with the path in t
   const maypop = await appWith(await shellInit());
 
   assert.equal(maypop.link.to(), `https://maypop.example/app/${APP}`);
+  assert.equal(maypop.link.to("/"), `https://maypop.example/app/${APP}`);
+  for (const path of ["", null, "//evil", "https://evil.example/"]) {
+    assert.throws(() => maypop.link.to(path), { code: "maypop/invalid-path" });
+  }
 
   assert.equal(
     maypop.link.to("/challenge/2026-12-22/23745"),
@@ -201,6 +205,7 @@ test("links an app builds on its slug host open it there by its fragment", async
   );
 
   assert.equal(maypop.link.to(), `${slugHost}/`);
+  assert.equal(maypop.link.to("/"), `${slugHost}/`);
   assert.equal(maypop.link.to("/level/2"), `${slugHost}/#/level/2`);
 });
 

@@ -17,6 +17,7 @@ import {
   prepareLocalDirectory,
 } from "./local-data.js";
 import { type MockMcpData, validateMockMcp } from "./mock-mcp.js";
+import { createLocalMultiplayerStore } from "./multiplayer-routes.js";
 import type {
   NotificationData,
   NotifySubscriptionsData,
@@ -69,10 +70,13 @@ function sandboxScopes(role: SandboxRole, anonymous: boolean): Set<string> {
     "group:read",
     "kv:read",
     "drive:read",
+    "mp:list",
   ]);
   if (!anonymous && role !== "reader") {
     scopes.add("kv:write");
     scopes.add("drive:write");
+    scopes.add("mp:create");
+    scopes.add("mp:join");
   }
   return scopes;
 }
@@ -262,6 +266,7 @@ export async function openSandboxState(
         if (development.remoteCapabilities.includes("multiplayer")) {
           for (const scope of ["mp:list", "mp:create", "mp:join"]) {
             if (remoteScopeSet.has(scope)) scopeSet.add(scope);
+            else scopeSet.delete(scope);
           }
         }
         if (
@@ -389,6 +394,7 @@ export async function openSandboxState(
       string,
       { mimeType: string | null; size: number }
     >();
+    const multiplayer = createLocalMultiplayerStore();
     const pokeClients = new Set<ServerResponse>();
     const remoteControllers = new Set<AbortController>();
 
@@ -452,8 +458,12 @@ export async function openSandboxState(
       for (const response of pokeClients) response.write("data: poke\n\n");
     }
 
+    function hasDevelopmentScope(scope: string): boolean {
+      return developmentScopes().split(/\s+/).includes(scope);
+    }
+
     function requireDevelopmentScope(scope: string): void {
-      if (!developmentScopes().split(/\s+/).includes(scope)) {
+      if (!hasDevelopmentScope(scope)) {
         throw new HttpError(403, `missing scope for ${scope}`);
       }
     }
@@ -480,6 +490,7 @@ export async function openSandboxState(
       notifySubscriptions,
       feed,
       pending,
+      multiplayer,
       pokeClients,
       remoteControllers,
       localViewerId,
@@ -487,6 +498,7 @@ export async function openSandboxState(
       currentViewer,
       currentMembers,
       poke,
+      hasDevelopmentScope,
       requireDevelopmentScope,
       signIn(): void {
         sandboxSignedIn = true;

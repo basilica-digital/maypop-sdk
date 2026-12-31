@@ -29,7 +29,7 @@
           "link.to: this host does not provide app links",
         );
       }
-      if (path === undefined) return context.appUrl;
+      if (path === undefined || path === "/") return context.appUrl;
       if (!isLaunchPath(path)) {
         throw err(
           "maypop/invalid-path",

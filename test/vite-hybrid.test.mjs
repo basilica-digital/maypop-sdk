@@ -103,6 +103,11 @@ test("hybrid mode reads the selected profile and mints its own app session", asy
       return;
     }
     if (request.url === "/app-api/ai/models") {
+      assert.equal(
+        request.headers.origin,
+        undefined,
+        "the API answers 403 to a localhost Origin",
+      );
       response.end(
         JSON.stringify({ data: [{ id: "lite", description: "Lite" }] }),
       );
@@ -219,7 +224,7 @@ test("hybrid mode reads the selected profile and mints its own app session", asy
     assert.equal(me.username, "Authenticated developer");
     assert.match(me.scopes, /mp:join/);
     const models = await fetch(`${sandbox.url}/app-api/ai/models`, {
-      headers: authorization,
+      headers: { ...authorization, Origin: sandbox.url },
     }).then((response) => response.json());
     assert.equal(models.data[0].id, "lite");
     const room = await fetch(
@@ -296,4 +301,122 @@ test("hybrid mode reads the selected profile and mints its own app session", asy
     );
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("hybrid mode remote multiplayer drops local mp:join when remote session only grants mp:list", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "maypop-mp-hybrid-scope-test-"));
+  const dataDirectory = join(root, ".maypop");
+  const profileDirectory = join(root, "profiles");
+  const appId = "00000000-0000-4000-8000-000000000011";
+  const viewerId = "00000000-0000-4000-8000-000000000012";
+  const remoteScopes = "identity:read group:read mp:list";
+
+  const api = createHttpServer((request, response) => {
+    response.setHeader("Content-Type", "application/json");
+    if (request.url === "/app-sessions") {
+      response.end(
+        JSON.stringify({
+          sessionId: "00000000-0000-4000-8000-000000000013",
+          token: "remote-token",
+          expiresIn: 300,
+          refreshToken: "remote-refresh",
+          scopes: remoteScopes,
+        }),
+      );
+      return;
+    }
+    if (request.url === "/app-api/me") {
+      response.end(
+        JSON.stringify({
+          id: viewerId,
+          username: "Reader",
+          role: "reader",
+          avatarUrl: null,
+          connected: true,
+          isAnonymous: false,
+          scopes: remoteScopes,
+        }),
+      );
+      return;
+    }
+    response.writeHead(404);
+    response.end(JSON.stringify({ error: "not found" }));
+  });
+  api.listen(0, "127.0.0.1");
+  await once(api, "listening");
+  const address = api.address();
+  assert.ok(address && typeof address !== "string");
+  const apiUrl = `http://127.0.0.1:${address.port}`;
+
+  await mkdir(join(dataDirectory, "local"), { recursive: true });
+  await mkdir(profileDirectory, { recursive: true });
+  execFileSync("git", ["init", "-b", "main"], { cwd: root, stdio: "ignore" });
+  execFileSync("git", ["config", "--local", "maypop.app-id", appId], {
+    cwd: root,
+  });
+  execFileSync("git", ["config", "--local", "maypop.api-url", apiUrl], {
+    cwd: root,
+  });
+  await writeFile(
+    join(profileDirectory, "profiles.json"),
+    JSON.stringify({
+      version: 1,
+      defaultProfile: "dev",
+      profiles: {
+        dev: {
+          apiUrl,
+          token: "cli-token",
+          expiresAt: "2027-01-01T00:00:00Z",
+          user: {
+            id: viewerId,
+            username: "reader",
+            name: null,
+            email: "reader@example.com",
+            gitUserId: "user_reader",
+            gitServerUrl: `${apiUrl}/git`,
+          },
+        },
+      },
+    }),
+  );
+  await writeFile(
+    join(dataDirectory, "local", "dev.json"),
+    JSON.stringify({
+      mode: "hybrid",
+      profile: "dev",
+      remoteCapabilities: ["multiplayer"],
+      notifications: "inspect",
+    }),
+  );
+
+  const previousConfigDirectory = process.env.MAYPOP_CONFIG_DIR;
+  const previousProfile = process.env.MAYPOP_PROFILE;
+  process.env.MAYPOP_CONFIG_DIR = profileDirectory;
+  delete process.env.MAYPOP_PROFILE;
+  let sandbox;
+  t.after(async () => {
+    if (previousConfigDirectory === undefined)
+      delete process.env.MAYPOP_CONFIG_DIR;
+    else process.env.MAYPOP_CONFIG_DIR = previousConfigDirectory;
+    if (previousProfile === undefined) delete process.env.MAYPOP_PROFILE;
+    else process.env.MAYPOP_PROFILE = previousProfile;
+    await sandbox?.close().catch(() => {});
+    await new Promise((resolve, reject) =>
+      api.close((error) => (error ? reject(error) : resolve())),
+    );
+    await rm(root, { recursive: true, force: true });
+  });
+
+  sandbox = await startMiddlewareSandbox(root);
+  const hostHtml = await fetch(sandbox.url, {
+    headers: { Accept: "text/html" },
+  }).then((response) => response.text());
+  const token = readSandboxConfigValue(hostHtml, "token");
+  const me = await fetch(`${sandbox.url}/app-api/me`, {
+    headers: { Authorization: `Bearer ${token}` },
+  }).then((response) => response.json());
+  const scopes = new Set(me.scopes.split(/\s+/));
+  assert.equal(scopes.has("mp:list"), true);
+  assert.equal(scopes.has("mp:create"), false);
+  assert.equal(scopes.has("mp:join"), false);
 });

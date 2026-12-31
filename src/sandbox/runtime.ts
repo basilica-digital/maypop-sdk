@@ -22,6 +22,7 @@ import {
   mockMcpDiscoveryServer,
   mockMcpPersonalMatch,
 } from "./mock-mcp.js";
+import { handleMultiplayerApi } from "./multiplayer-routes.js";
 import { notificationInspectorHtml } from "./notification-inspector.js";
 import { handleNotify } from "./notify-routes.js";
 import { proxyRemoteAppRequest } from "./remote-session.js";
@@ -394,6 +395,9 @@ export async function createMaypopSandboxRuntime(
 
     if (await handleDriveApi(state, method, url, request, response)) return;
 
+    if (await handleMultiplayerApi(state, method, url, request, response))
+      return;
+
     if (
       url.pathname === "/app-api/functions" ||
       url.pathname.startsWith("/app-api/functions/")
@@ -403,7 +407,10 @@ export async function createMaypopSandboxRuntime(
     }
 
     const capability = url.pathname.split("/")[2];
-    if (capability && !["me", "kv", "drive"].includes(capability)) {
+    if (
+      capability &&
+      !["me", "kv", "drive", "multiplayer"].includes(capability)
+    ) {
       throw new HttpError(
         501,
         `The local Maypop sandbox does not implement ${capability} yet.`,
@@ -418,6 +425,8 @@ export async function createMaypopSandboxRuntime(
     handle,
     close() {
       functions.close();
+      state.multiplayer.roomKeys.clear();
+      state.multiplayer.endpoints.clear();
       for (const response of pokeClients) response.end();
       pokeClients.clear();
       for (const controller of remoteControllers) controller.abort();

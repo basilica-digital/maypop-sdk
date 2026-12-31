@@ -196,7 +196,10 @@ test("the Vite plugin hosts and persists sandbox KV and Drive", async () => {
       headers: authorization,
     }).then((response) => response.json());
     assert.match(me.scopes, /notify:send/);
-    assert.doesNotMatch(me.scopes, /mp:/);
+    assert.match(me.scopes, /\bmp:list\b/);
+    assert.match(me.scopes, /\bmp:create\b/);
+    assert.match(me.scopes, /\bmp:join\b/);
+    assert.doesNotMatch(me.scopes, /\bai:use\b/);
     const members = await fetch(`${sandbox.url}/app-api/members`, {
       headers: authorization,
     }).then((response) => response.json());

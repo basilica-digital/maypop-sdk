@@ -5,6 +5,22 @@ All notable changes to the Maypop SDK are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/).
 
+## 1.15.0 - 2026-12-31
+
+### Added
+
+- `maypop.ai.audio()` types accept `kind`, and `duration_seconds` and `loop` for sound effects.
+
+### Changed
+
+- `maypop.ai.image()` types accept the `lite`, `smart` and `pro` tiers. `fast` and `quality` still work as deprecated names for `lite` and `pro`.
+- `maypop.share()` can be called without a `path`, or with `"/"`, to share the app's main screen, and `maypop.link.to("/")` returns the same link as `maypop.link.to()`.
+
+### Fixed
+
+- AI calls that send data, such as `maypop.ai.audio.transcribe`, no longer fail with a 403 on the local dev server.
+- The local sandbox now grants multiplayer scopes and serves the local multiplayer rendezvous routes so `maypop.multiplayer` works without `maypop/forbidden`.
+
 ## 1.14.0 - 2026-12-28
 
 ### Added

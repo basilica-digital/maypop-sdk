@@ -58,8 +58,9 @@ interface MaypopLink {
    * opens it on that screen. `path` is a site-relative deep path like
    * `"/item/42"`, the same form as {@link Maypop.launchPath}; whoever opens
    * the link lands with `launchPath` set to it (with a HashRouter,
-   * automatically). Who can open it is the app's own reach — the same as its
-   * plain URL.
+   * automatically). Omit `path`, or pass `"/"`, for the app's main screen,
+   * where `launchPath` is `null`. Who can open it is the app's own reach — the
+   * same as its plain URL.
    *
    * Synchronous, so it can fill an `href` or go straight to the clipboard
    * inside a click handler; call it after `maypop.ready()`.
@@ -594,18 +595,20 @@ interface Maypop {
   /**
    * Open Maypop's Share card with the {@link MaypopLink.to} link for `path`,
    * a site-relative deep path (e.g. `"/item/42"`), and an optional `title` and
-   * `text` to send with it. The person can send it to a Maypop chat, copy the
-   * link, or go on to the device's share sheet. On the app's own public
-   * address there is no card: the browser's share sheet opens, or the link is
-   * copied, so call this from a tap or click. To copy or share the link from
-   * your own UI, call `maypop.link.to(path)` instead. Resolves once Maypop has
-   * taken the request, whether or not the person goes on to share.
+   * `text` to send with it. Pass a `path` whenever the person is sharing
+   * something specific; omit it, or pass `"/"`, to share the app's main
+   * screen, as in "Invite friends to play". The person can send it to a Maypop
+   * chat, copy the link, or go on to the device's share sheet. On the app's own
+   * public address there is no card: the browser's share sheet opens, or the
+   * link is copied, so call this from a tap or click. To copy or share the link
+   * from your own UI, call `maypop.link.to(path)` instead. Resolves once Maypop
+   * has taken the request, whether or not the person goes on to share.
    *
    * Rejects with `maypop/invalid-path` for an invalid `path`, or with
    * `maypop/share-unavailable` and a message written for end users when this
    * surface can't share (show it directly — a toast is ideal).
    */
-  share(opts: { path: string; title?: string; text?: string }): Promise<void>;
+  share(opts?: { path?: string; title?: string; text?: string }): Promise<void>;
   // #endregion capability:share
 
   // #region capability:haptics

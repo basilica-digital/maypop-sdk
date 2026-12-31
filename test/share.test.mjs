@@ -57,3 +57,37 @@ test("a share carries its title and text to the host", async () => {
     { path: "/day/3", title: "Tides", text: "High at noon" },
   );
 });
+
+test("a share without a path, or with the root path, asks the host for the main screen", async () => {
+  shares.length = 0;
+  await maypop.share();
+  await maypop.share({ title: "Play" });
+  await maypop.share({ path: undefined });
+  await maypop.share({ path: "/" });
+  assert.deepEqual(
+    shares.map(({ path }) => path),
+    ["/", "/", "/", "/"],
+  );
+  assert.equal(shares[1].title, "Play");
+});
+
+test("a malformed share is refused instead of sharing the main screen", async () => {
+  shares.length = 0;
+  const paths = [
+    "",
+    null,
+    7,
+    "//evil",
+    "/\\evil",
+    "/a\nb",
+    "https://evil.example/",
+  ];
+  for (const opts of [null, "/item/42", ...paths.map((path) => ({ path }))]) {
+    await assert.rejects(
+      () => maypop.share(opts),
+      { code: "maypop/invalid-path" },
+      JSON.stringify(opts),
+    );
+  }
+  assert.deepEqual(shares, []);
+});

@@ -80,6 +80,7 @@ export function createFunctionHost(
   config: LocalFunctionDefinition,
   who: ReturnType<typeof callerPersona>,
   logs: unknown[],
+  functions: readonly LocalFunctionDefinition[],
 ) {
   const { viewer, members, isEditor: _isEditor, isMember, ...caller } = who;
   const { kv, kvPolicyRules, drive, driveFilesDirectory } = state;
@@ -376,7 +377,7 @@ export function createFunctionHost(
       }
       case "feed-post":
         if (!config.feed) throw new Error("feed permission denied");
-        return postFeedCard(state, rawArgs, config.name);
+        return postFeedCard(state, rawArgs, config, functions);
       case "feed-remove":
         if (!config.feed) throw new Error("feed permission denied");
         return removeFeedCard(state, rawArgs);

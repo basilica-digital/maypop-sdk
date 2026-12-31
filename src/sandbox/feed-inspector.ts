@@ -21,6 +21,12 @@ export function feedInspectorHtml(mode: DevelopmentMode): string {
       a.card { display: block; border: 1px solid color-mix(in srgb, currentColor 16%, transparent); border-radius: 12px; padding: 16px; color: inherit; text-decoration: none; }
       a.card:hover { border-color: color-mix(in srgb, currentColor 40%, transparent); }
       a.card p { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+      .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 12px; margin: 12px 0 0; }
+      .stats div { display: flex; flex-direction: column-reverse; justify-content: flex-end; min-width: 0; overflow-wrap: anywhere; }
+      .stats dt { font-size: 13px; color: color-mix(in srgb, currentColor 68%, transparent); }
+      .stats dd { margin: 0; font-size: 22px; font-weight: 500; }
+      .buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+      .buttons span { padding: 4px 10px; border: 1px solid color-mix(in srgb, currentColor 22%, transparent); border-radius: 8px; overflow-wrap: anywhere; }
       small { display: block; margin-top: 12px; opacity: .58; overflow-wrap: anywhere; }
       .empty { padding: 48px 0; text-align: center; }
     </style>
@@ -46,6 +52,22 @@ export function feedInspectorHtml(mode: DevelopmentMode): string {
           const heading = document.createElement("h2"); heading.textContent = card.title;
           link.append(heading);
           if (card.body) { const body = document.createElement("p"); body.textContent = card.body; link.append(body); }
+          for (const block of card.blocks ?? []) {
+            const stats = document.createElement("dl"); stats.className = "stats";
+            for (const { label, value } of block.items) {
+              const stat = document.createElement("div");
+              const term = document.createElement("dt"); term.textContent = label;
+              const detail = document.createElement("dd");
+              detail.textContent = typeof value === "number" ? value.toLocaleString() : value;
+              stat.append(term, detail); stats.append(stat);
+            }
+            link.append(stats);
+          }
+          if (card.buttons) {
+            const row = document.createElement("div"); row.className = "buttons";
+            for (const button of card.buttons) { const label = document.createElement("span"); label.textContent = button.label; row.append(label); }
+            link.append(row);
+          }
           const meta = document.createElement("small");
           meta.textContent = [card.key, card.path || "/", card.sourceFunction, new Date(card.updatedAt).toLocaleString()].join(" · ");
           link.append(meta);

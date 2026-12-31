@@ -106,12 +106,17 @@
   // INTENT(a share carries its title and text to the host): the host builds the link and opens its Share card.
   const SHARE_TIMEOUT_MS = 10_000;
 
-  async function share(opts) {
+  async function share(opts = {}) {
     await readyPromise;
-    if (!opts || !isLaunchPath(opts.path)) {
+    const path = opts?.path === undefined ? "/" : opts.path;
+    if (
+      opts === null ||
+      typeof opts !== "object" ||
+      (path !== "/" && !isLaunchPath(path))
+    ) {
       throw err(
         "maypop/invalid-path",
-        'share: path must be a site-relative string like "/item/42"',
+        'share: path must be a site-relative string like "/item/42", or omitted for the main screen',
       );
     }
     const title =
@@ -124,7 +129,7 @@
         : undefined;
     if (!port && standalone.status === "active") {
       const url = surfaceUrl(
-        `${hasWebOrigin() ? location.origin : ""}${appMount()}/#${opts.path}`,
+        `${hasWebOrigin() ? location.origin : ""}${appMount()}/${path === "/" ? "" : `#${path}`}`,
       );
       const shareData = {
         ...(title && { title }),
@@ -182,7 +187,7 @@
         port.postMessage({
           type: "maypop:share",
           id: reqId,
-          path: opts.path,
+          path,
           title,
           text,
         });

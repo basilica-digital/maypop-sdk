@@ -366,6 +366,7 @@ function requestHeaders(request: IncomingMessage, token: string): Headers {
         "content-length",
         "cookie",
         "host",
+        "origin",
         "transfer-encoding",
       ].includes(name.toLowerCase())
     ) {

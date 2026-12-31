@@ -187,7 +187,7 @@ The Next.js binding also adds the machine's active network addresses to
 the LAN loads and hydrates its client scripts. Any configured entries are
 preserved.
 
-Identity, members, KV, Drive, mock MCP integrations, share-card previews, and a
+Identity, members, KV, Drive, multiplayer, mock MCP integrations, share-card previews, and a
 notification outbox are available locally. Their capability scopes are
 reported through `maypop.user.scopes`; APIs that need another capability fail
 with `maypop/unsupported` when they reach the local host. `maypop.apps.open()`
@@ -374,7 +374,8 @@ account and name are not returned to the app. Add `"toolkitSlug"` to a server
 fixture to identify it as a catalog toolkit instead.
 
 `maypop.link.to(path)` returns a local deep link and `maypop.share()` opens a
-host-owned card containing one. Captured notifications with a `path` expose an
+host-owned card containing one. Without a `path`, or with `"/"`, both use the
+app's main screen. Captured notifications with a `path` expose an
 **Open in local app** action in the outbox. The local host opens these the way
 Maypop does — the app loads at its entry with the path in `location.hash` and
 `maypop.launchPath` — so an app that routes correctly here routes correctly

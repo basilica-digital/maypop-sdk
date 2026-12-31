@@ -175,7 +175,8 @@ export function sandboxHtml(
             return;
           }
           if (event.data?.type === "maypop:share" && event.data?.id != null) {
-            const path = typeof event.data.path === "string" ? event.data.path : "";
+            const asked = event.data.path === undefined ? "/" : event.data.path;
+            const path = typeof asked === "string" ? asked : "";
             if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\\\")) {
               port.postMessage({
                 type: "maypop:share-error",
@@ -185,7 +186,7 @@ export function sandboxHtml(
               });
               return;
             }
-            const link = appLink(path);
+            const link = path === "/" ? appUrl : appLink(path);
             shareTitle.textContent = typeof event.data.title === "string" && event.data.title.trim()
               ? event.data.title.trim()
               : "Share local app";

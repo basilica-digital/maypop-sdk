@@ -543,6 +543,9 @@ import { updateGate } from "./shell-update-gate";
     return renewal;
   }
 
+  window.__maypopRenewSession = () =>
+    (renewal ?? Promise.resolve()).then(() => renewAccess());
+
   function answerWith(access) {
     renewal = access.then((answer) => {
       renewal = null;

@@ -69,6 +69,13 @@ async function connectOwnMail(): Promise<string | null> {
   return result.server.id;
 }
 
+async function inviteFriends(): Promise<void> {
+  await maypop.share();
+  await maypop.share({ title: "Play with me" });
+  // @ts-expect-error A share path is a string, never `null`.
+  await maypop.share({ path: null });
+}
+
 function useCount(): MaypopKvValue<number> {
   const count = useMaypopKV("count", 0);
   // @ts-expect-error The KV value is typed, not `any`.
@@ -157,7 +164,12 @@ function guestHandler(input: { key: string }): Decision<{ count: number }> {
   const dec = ai.decide({ state: {}, questions: {} });
   const img = ai.image({ prompt: "cat" });
   const vid = ai.video({ prompt: "wave" });
-  const aud = ai.audio({ prompt: "chime" });
+  const aud = ai.audio({
+    prompt: "chime",
+    kind: "sfx",
+    duration_seconds: 1.5,
+    loop: true,
+  });
   const tr = ai.transcribe({ input_audio: { data: "", format: "wav" } });
   const catalog = purchases.products();
   const held = purchases.owned();
@@ -180,10 +192,29 @@ function guestHandler(input: { key: string }): Decision<{ count: number }> {
     key: "poll/1",
     title: "Lunch?",
     path: "/polls/1",
+    blocks: [
+      {
+        type: "stats",
+        items: [
+          { label: "Votes", value: 12 },
+          { label: "Closes in", value: "3:42" },
+        ],
+      },
+    ],
+    buttons: [
+      {
+        id: "tacos",
+        label: "Tacos",
+        run: "vote",
+        input: { option: "tacos" },
+        undo: { option: "" },
+        tally: "votes/1",
+      },
+    ],
   });
   const replaced: boolean = posted.replaced;
   const removed: boolean = feed.remove("poll/1").removed;
-  // @ts-expect-error feed cards take no buttons.
+  // @ts-expect-error feed cards take `buttons`, not `actions`.
   feed.post({ key: "poll/1", title: "Lunch?", actions: [] });
   void [
     posted.id,
@@ -223,6 +254,7 @@ void [
   contract,
   exerciseFunctionsAndNotify,
   guestHandler,
+  inviteFriends,
   notContract,
   notSdk,
   openSandbox,

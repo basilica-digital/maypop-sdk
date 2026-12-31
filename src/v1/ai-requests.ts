@@ -77,28 +77,38 @@ interface MaypopAiRequest {
 }
 
 /**
- * An image generation request. `prompt` is required; other provider-supported
- * fields pass through. Add `image` to transform existing images instead of
+ * An image generation request. Only `prompt` is required. Choose a `tier` for
+ * the picture you need. Add `image` to transform existing images instead of
  * generating from scratch. There is NO `model` field — the platform pins the
  * image model server-side (one is ignored if sent).
  */
 type MaypopAiImageRequest =
-  | MaypopAiFastImageRequest
-  | MaypopAiQualityImageRequest;
+  | MaypopAiLiteImageRequest
+  | MaypopAiSingleImageRequest;
 
-/** Omit `tier` for one higher-detail image at up to 2K. Fast supports higher
- *  resolutions and batches. */
-interface MaypopAiFastImageRequest extends MaypopAiImageOptions {
-  tier?: "fast";
+/** Lite is the default: the lowest-cost tier, for most pictures and for lots of
+ *  them. The only tier with 3K/4K and batches. */
+interface MaypopAiLiteImageRequest extends MaypopAiImageOptions {
+  tier?:
+    | "lite"
+    /** @deprecated Use `"lite"`. */
+    | "fast";
   /** Output resolution; defaults to 2K. */
   size?: "2K" | "3K" | "4K" | MaypopAiImagePixelSize;
 }
 
-/** Quality uses Pro: a single output at 2K, with no 3K/4K presets or batches. */
-interface MaypopAiQualityImageRequest extends MaypopAiImageOptions {
-  tier: "quality";
-  /** Defaults to 2K. Custom pixel dimensions must fit Pro's 2K pixel limit;
-   *  the backend validates their numeric bounds at runtime. */
+/** Smart and Pro cost more and make one image per request, with no 3K/4K
+ *  presets or batches. */
+interface MaypopAiSingleImageRequest extends MaypopAiImageOptions {
+  /** `"smart"` is for a key picture, at 1K. `"pro"` is for a hero picture or
+   *  detailed text, at 2K. */
+  tier:
+    | "smart"
+    | "pro"
+    /** @deprecated Use `"pro"`. */
+    | "quality";
+  /** Sets the shape; the tier sets the resolution. Custom pixel dimensions must
+   *  fit the 2K pixel limit, which the backend validates at runtime. */
   size?: "2K" | MaypopAiImagePixelSize;
   n?: 1;
   sequential_image_generation?: "disabled";
@@ -110,7 +120,7 @@ interface MaypopAiQualityImageRequest extends MaypopAiImageOptions {
  * an explicit `"WIDTHxHEIGHT"` pixel string, e.g. `"2048x2048"` or
  * `"2560x1440"`. Omit for `"2K"`.
  * Request at least 2K, using a preset or the recommended pixel dimensions below.
- * Quality rejects 3K/4K and batches; use Fast for those requests.
+ * Smart and Pro reject 3K/4K and batches; use Lite for those requests.
  *
  * There is NO aspect-ratio form: `"16:9"`, `"1:1"`, `"auto"`, etc. are NOT
  * valid `size` values and are rejected by the gateway (a common failure),
@@ -125,12 +135,12 @@ interface MaypopAiQualityImageRequest extends MaypopAiImageOptions {
  * These 2K sizes are the right default; reach for 4K only for final,
  * zoomable assets (4K 1:1 is "4096x4096"). Pixels must stay within the
  * provider's range after normalization: total pixels in `[2560x1440,
- * 4096x4096]` for Fast (Quality caps at 4,624,220 pixels) and aspect
+ * 4096x4096]` for Lite (Smart and Pro cap at 4,624,220 pixels) and aspect
  * ratio within `[1/16, 16]`.
  */
 type MaypopAiImagePixelSize = `${number}x${number}`;
 
-/** Shared image inputs and provider options; output limits depend on the tier. */
+/** Shared image inputs and options; output limits depend on the tier. */
 interface MaypopAiImageOptions {
   /** What to draw. Required — even with `image` input, where it describes the
    *  EDIT ("make it watercolor", "add a night sky"), not the whole scene. */
@@ -158,7 +168,7 @@ interface MaypopAiImageOptions {
    * the image bytes inline as base64.
    */
   response_format?: "url" | "b64_json";
-  /** Any other provider-supported field (`seed`, `watermark`, …). */
+  /** Other fields are accepted. `seed` and `watermark` have no effect. */
   [key: string]: unknown;
 }
 
@@ -235,13 +245,20 @@ type MaypopAiAudioReference =
       audio_data?: never;
     };
 
-/** Generate music, speech, voices, sound effects, or ambience with BytePlus. */
+/** Generate speech, music, or sound effects. */
 interface MaypopAiAudioRequest {
   /** Natural-language scene, timbre, effects, or speech; at most 3000 characters.
    * Use @Audio1 through @Audio3 for reference clips. With an image reference,
-   * supply only the text to speak. Output is limited to 120 seconds. */
+   * supply only the text to speak. Speech is limited to 120 seconds. */
   prompt: string;
-  /** Up to three audio references (30s/10MB each), OR one image (10MB).
+  /** What to make: `speech` (default), `sfx` for chimes, foley and short loops
+   * (0.4 credits per second), or `music` for a full song (about 20 credits). */
+  kind?: "speech" | "music" | "sfx";
+  /** Sound effect length, 0.5 to 30 seconds. Only with `kind: "sfx"`. */
+  duration_seconds?: number;
+  /** Make a sound effect that loops smoothly. Only with `kind: "sfx"`, as MP3. */
+  loop?: boolean;
+  /** Speech only: up to three audio references (30s/10MB each), OR one image (10MB).
    * Use public URLs or raw base64 bytes. No model/key is needed. */
   references?: MaypopAiAudioReference[];
   audio_config?: {

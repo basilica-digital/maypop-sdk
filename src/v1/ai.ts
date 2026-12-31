@@ -271,7 +271,9 @@ interface MaypopAi {
   /**
    * Generate music, voices, audiobook narration, voiceovers, game sound effects,
    * or ambience from natural language, optionally guided by audio or an image.
-   * Non-streaming; up to 120 seconds. The platform selects the model.
+   * Set `kind` to `sfx` for a sound effect or `music` for a full song; it is
+   * speech by default. Use the Web Audio API for clicks and simple beeps, which
+   * cost no credits. Non-streaming. The platform selects the model.
    * Trigger from an explicit user action, show pending/error states, and never
    * auto-retry paid generations. Requires ai:use, including in Studio preview.
    * Save the bytes to drive and store the CID in KV to keep the result.

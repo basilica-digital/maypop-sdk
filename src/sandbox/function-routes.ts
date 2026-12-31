@@ -158,6 +158,7 @@ export function localFunctions(root: string, state: SandboxState) {
   async function invoke(
     fn: LocalFunctionDefinition,
     input: unknown,
+    functions: readonly LocalFunctionDefinition[],
   ): Promise<{
     statusCode: number;
     retryAfter?: number;
@@ -260,7 +261,7 @@ export function localFunctions(root: string, state: SandboxState) {
       });
 
       const logs: unknown[] = [];
-      const host = createFunctionHost(state, fn, who, logs);
+      const host = createFunctionHost(state, fn, who, logs, functions);
       const finalizeBase = (): MaypopExecutionRecord => ({
         ...baseRecord(),
         logs,
@@ -381,7 +382,7 @@ export function localFunctions(root: string, state: SandboxState) {
         );
       }
       const input = await readJsonBody<unknown>(request);
-      const result = await invoke(fn, input);
+      const result = await invoke(fn, input, functions);
       if (result.retryAfter !== undefined) {
         response.setHeader("Retry-After", String(result.retryAfter));
       }
