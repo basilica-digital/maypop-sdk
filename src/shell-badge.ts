@@ -46,7 +46,7 @@ a {
   white-space: nowrap;
   border-radius: 8px 0 0 8px;
 }
-.made { color: rgba(255, 255, 255, 0.62); }
+.lead { color: rgba(255, 255, 255, 0.62); }
 .name { font-weight: 650; }
 svg.mark { width: 12px; height: 12px; flex: none; }
 .rule { width: 1px; margin: 8px 0; background: rgba(255, 255, 255, 0.16); }
@@ -64,7 +64,7 @@ button {
   cursor: pointer;
 }
 button svg { width: 10px; height: 10px; }
-a:hover .made { color: rgba(255, 255, 255, 0.8); }
+a:hover .lead { color: rgba(255, 255, 255, 0.8); }
 button:hover { color: #fff; }
 a:focus-visible, button:focus-visible {
   outline: 2px solid rgba(255, 255, 255, 0.9);
@@ -152,6 +152,7 @@ function opensElsewhere(event: MouseEvent): boolean {
 
 export type BadgeOptions = {
   readonly href: string;
+  readonly label?: string;
   readonly zIndex: number;
   readonly yieldTo?: ReadonlyArray<HTMLElement | null>;
 };
@@ -171,6 +172,10 @@ function badgeHref(value: unknown): string | null {
   } catch {
     return null;
   }
+}
+
+function badgeLead(label: string | undefined): string {
+  return label === "hosted_on_maypop" ? "Hosted on" : "Made with";
 }
 
 function withoutQuery(href: string): string {
@@ -280,9 +285,10 @@ export function mountMaypopBadge(
     }, 0);
   };
   link.addEventListener("auxclick", attribute);
-  link.setAttribute("aria-label", "Made with Maypop");
+  const lead = badgeLead(options.label);
+  link.setAttribute("aria-label", `${lead} Maypop`);
   link.append(
-    text(document, "made", "Made with"),
+    text(document, "lead", lead),
     markSvg(document),
     text(document, "name", "Maypop"),
   );

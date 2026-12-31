@@ -604,11 +604,29 @@ interface Maypop {
    * from your own UI, call `maypop.link.to(path)` instead. Resolves once Maypop
    * has taken the request, whether or not the person goes on to share.
    *
-   * Rejects with `maypop/invalid-path` for an invalid `path`, or with
+   * With a `post`, a signed-in person can also post it to their feed, once they
+   * confirm. `title` is at most 120 characters. `caption`, at most 500, shows as
+   * the person's own words, so pass only what they typed. `blocks` shows stats,
+   * with the same rules as on a card your app posts. In preview.
+   *
+   * Rejects with `maypop/invalid-path` for an invalid `path`,
+   * `maypop/invalid-post` for an invalid `post`, or with
    * `maypop/share-unavailable` and a message written for end users when this
    * surface can't share (show it directly — a toast is ideal).
    */
-  share(opts?: { path?: string; title?: string; text?: string }): Promise<void>;
+  share(opts?: {
+    path?: string;
+    title?: string;
+    text?: string;
+    post?: {
+      title: string;
+      caption?: string;
+      blocks?: {
+        type: "stats";
+        items: { label: string; value: number | string }[];
+      }[];
+    };
+  }): Promise<void>;
   // #endregion capability:share
 
   // #region capability:haptics

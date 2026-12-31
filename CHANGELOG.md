@@ -5,6 +5,12 @@ All notable changes to the Maypop SDK are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/).
 
+## 1.16.0 - 2026-12-31
+
+### Changed
+
+- The badge on published app pages and the app shell says `Hosted on Maypop` for apps built outside Studio, and `Made with Maypop` for every other app.
+
 ## 1.15.0 - 2026-12-31
 
 ### Added

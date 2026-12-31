@@ -18,9 +18,12 @@ function appPage({
   nativeView,
   withBody = true,
   reducedMotion = false,
+  label,
 } = {}) {
   const page = fakePage({ withBody });
-  page.document.currentScript = { dataset: { maypopBadge: HREF } };
+  page.document.currentScript = {
+    dataset: { maypopBadge: HREF, maypopBadgeLabel: label },
+  };
   page.visits = [];
   page.timers = [];
   page.pageshow = [];
@@ -83,7 +86,19 @@ test("a published app's own tab links to the same app inside Maypop without trac
   const { link } = badgeParts(host);
   assert.equal(link.href, CLEAN_HREF);
   assert.equal(link.target, undefined);
-  assert.match(link.allText, /Made with Maypop/);
+});
+
+test("the badge reads and announces the label its page asks for, and Made with when it names none it knows", () => {
+  for (const [label, words] of [
+    ["hosted_on_maypop", "Hosted on Maypop"],
+    ["made_with_maypop", "Made with Maypop"],
+    [undefined, "Made with Maypop"],
+    ["from_a_newer_server", "Made with Maypop"],
+  ]) {
+    const { link } = badgeParts(appPage({ label }).badge());
+    assert.equal(link.allText, words, label);
+    assert.equal(link.getAttribute("aria-label"), words, label);
+  }
 });
 
 test("a plain click on the badge leaves for Maypop in the same tab after the frame closes in", () => {

@@ -346,7 +346,12 @@ test("a share in the native app view reaches the native host and its answer reac
   });
   await settle();
   port.onmessage({ data: { type: "maypop:ready" } });
-  const share = { path: "/day/3", title: "Tides", text: "High at noon" };
+  const share = {
+    path: "/day/3",
+    title: "Tides",
+    text: "High at noon",
+    post: { title: "High tide", caption: "Beat that" },
+  };
   port.onmessage({ data: { type: "maypop:share", id: "share-0", ...share } });
   port.onmessage({ data: { type: "maypop:share", id: "share-1", ...share } });
   assert.deepEqual(toNative, [
@@ -450,7 +455,7 @@ test("a share answered after the shell offered the app a new port still reaches 
 const BADGE_URL =
   "https://maypop.ai/?utm_source=maypop_badge&utm_medium=published_app&utm_campaign=made_with_maypop&utm_content=tide-pools";
 
-function badgeShell({ showBadge, nativeView, framed = false }) {
+function badgeShell({ showBadge, badgeLabel, nativeView, framed = false }) {
   const dom = fakePage();
   dom.elements = {
     install: dom.document.createElement("div"),
@@ -461,7 +466,7 @@ function badgeShell({ showBadge, nativeView, framed = false }) {
   shellPage({
     fetch: async () => new Response(null, { status: 401 }),
     nativeView,
-    config: { showBadge, badgeUrl: BADGE_URL },
+    config: { showBadge, badgeUrl: BADGE_URL, badgeLabel },
     dom,
     framed,
   });
@@ -480,6 +485,15 @@ test("the shell shows the badge with an untracked address only when the app's co
     badgeShell({ showBadge: true, nativeView: { postMessage() {} } }).badge(),
     null,
   );
+});
+
+test("the shell's badge says Hosted on for an app built elsewhere, and Made with when its config has no label", () => {
+  const words = (badgeLabel) =>
+    badgeShell({ showBadge: true, badgeLabel })
+      .badge()
+      .shadow.find((node) => node.tagName === "a").allText;
+  assert.equal(words("hosted_on_maypop"), "Hosted on Maypop");
+  assert.equal(words(undefined), "Made with Maypop");
 });
 
 test("a shell framed by another page leaves the badge to that page", () => {

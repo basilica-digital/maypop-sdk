@@ -118,7 +118,8 @@ export async function createMaypopSandboxRuntime(
       sendEmpty(response);
       return;
     }
-    if (await handleFeedInspector(state, method, url, response)) return;
+    if (await handleFeedInspector(state, request, method, url, response))
+      return;
     if (method === "GET" && url.pathname === "/_maypop/session") {
       if (remoteSession) await remoteSession.currentToken();
       sendJson(response, {

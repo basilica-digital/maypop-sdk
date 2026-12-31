@@ -106,6 +106,48 @@
   // INTENT(a share carries its title and text to the host): the host builds the link and opens its Share card.
   const SHARE_TIMEOUT_MS = 10_000;
 
+  function sharePostText(raw, field, maxChars) {
+    if (raw === undefined || raw === null) return undefined;
+    if (typeof raw !== "string")
+      throw err("maypop/invalid-post", `share: post.${field} must be a string`);
+    const text = raw.trim();
+    if (text.includes("\0"))
+      throw err(
+        "maypop/invalid-post",
+        `share: post.${field} cannot hold a NUL character`,
+      );
+    if ([...text].length > maxChars)
+      throw err(
+        "maypop/invalid-post",
+        `share: post.${field} is at most ${maxChars} characters`,
+      );
+    return text || undefined;
+  }
+
+  function sharePost(raw) {
+    if (raw === undefined) return undefined;
+    if (raw === null || typeof raw !== "object" || Array.isArray(raw))
+      throw err(
+        "maypop/invalid-post",
+        "share: post must be an object like { title, caption, blocks }",
+      );
+    const { title: rawTitle, caption: rawCaption, blocks, ...rest } = raw;
+    const [unknown] = Object.keys(rest);
+    if (unknown !== undefined)
+      throw err(
+        "maypop/invalid-post",
+        `share: post has an unknown field "${unknown}"`,
+      );
+    const title = sharePostText(rawTitle, "title", 120);
+    if (!title) throw err("maypop/invalid-post", "share: post needs a title");
+    const caption = sharePostText(rawCaption, "caption", 500);
+    return {
+      title,
+      ...(caption && { caption }),
+      ...(blocks !== undefined && { blocks }),
+    };
+  }
+
   async function share(opts = {}) {
     await readyPromise;
     const path = opts?.path === undefined ? "/" : opts.path;
@@ -127,6 +169,7 @@
       typeof opts.text === "string" && opts.text.trim()
         ? opts.text.trim()
         : undefined;
+    const post = sharePost(opts.post);
     if (!port && standalone.status === "active") {
       const url = surfaceUrl(
         `${hasWebOrigin() ? location.origin : ""}${appMount()}/${path === "/" ? "" : `#${path}`}`,
@@ -190,6 +233,7 @@
           path,
           title,
           text,
+          post,
         });
       } catch (e) {
         clearTimeout(timer);

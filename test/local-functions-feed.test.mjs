@@ -245,6 +245,7 @@ test("a card is refused, with the rule it broke, when a block would be refused o
     [[stats({ ...points, value: "3\u202842" })], /on one line/],
     [[stats({ ...points, label: "a\u2029b" })], /on one line/],
     [[stats({ ...points, label: "\ufeff" })], /`label` is 1-40/],
+    [[stats({ ...points, label: "\ud800" })], /`label` is 1-40/],
     [[stats({ ...points, value: 1.1e15 })], /from -1e15 to 1e15/],
     [[stats({ ...points, value: true })], /a number or a short text/],
   ]) {
@@ -253,6 +254,11 @@ test("a card is refused, with the rule it broke, when a block would be refused o
       args: { key: "record", title: "New high score", blocks },
     });
     assert.match(error ?? "accepted", reason);
+    const shared = await fetch(`${sandbox.origin}/_maypop/feed/blocks`, {
+      method: "POST",
+      body: JSON.stringify(blocks),
+    });
+    assert.equal((await shared.json()).error, error);
   }
   assert.deepEqual((await localFeed(sandbox)).cards, []);
 });

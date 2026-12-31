@@ -72,6 +72,13 @@ async function connectOwnMail(): Promise<string | null> {
 async function inviteFriends(): Promise<void> {
   await maypop.share();
   await maypop.share({ title: "Play with me" });
+  await maypop.share({
+    post: {
+      title: "Record",
+      caption: "Beat that",
+      blocks: [{ type: "stats", items: [{ label: "Points", value: 412 }] }],
+    },
+  });
   // @ts-expect-error A share path is a string, never `null`.
   await maypop.share({ path: null });
 }

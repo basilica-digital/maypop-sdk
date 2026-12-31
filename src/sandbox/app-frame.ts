@@ -86,6 +86,7 @@ export function sandboxHtml(
       dialog::backdrop { background: rgb(0 0 0 / 55%); }
       dialog h1 { margin: 0 0 8px; font: 600 18px/1.3 ui-sans-serif, system-ui, sans-serif; }
       dialog p { margin: 0 0 16px; color: #aaa; font: 14px/1.5 ui-sans-serif, system-ui, sans-serif; }
+      #share-post { white-space: pre-wrap; overflow-wrap: anywhere; }
       dialog a { display: block; overflow-wrap: anywhere; color: #fff; }
       dialog menu { display: flex; justify-content: flex-end; gap: 8px; margin: 20px 0 0; padding: 0; }
       dialog button { border: 1px solid #444; border-radius: 9px; padding: 8px 12px; color: #fff; background: #282828; cursor: pointer; }
@@ -102,6 +103,7 @@ export function sandboxHtml(
     <dialog id="share-card">
       <h1 id="share-title">Share local app</h1>
       <p>This development link opens the same local framework host. It is not a published Maypop link.</p>
+      <p id="share-post"></p>
       <a id="share-link" target="_blank" rel="noreferrer"></a>
       <menu>
         <button id="share-copy" type="button">Copy link</button>
@@ -114,6 +116,7 @@ export function sandboxHtml(
       const badge = document.getElementById("badge");
       const shareCard = document.getElementById("share-card");
       const shareTitle = document.getElementById("share-title");
+      const sharePost = document.getElementById("share-post");
       const shareLink = document.getElementById("share-link");
       let port = null;
       // The host's deep-link form, as on Maypop: the app path after
@@ -148,7 +151,7 @@ export function sandboxHtml(
         port?.close();
         const channel = new MessageChannel();
         port = channel.port1;
-        port.onmessage = (event) => {
+        port.onmessage = async (event) => {
           if (event.data?.type === "maypop:ready") badge.textContent = "Maypop " + config.mode + " · connected";
           if (event.data?.type === "maypop:refresh") {
             session()
@@ -186,14 +189,38 @@ export function sandboxHtml(
               });
               return;
             }
+            const post = event.data.post;
+            const id = event.data.id;
+            const stats = [];
+            if (post?.blocks !== undefined) {
+              const asker = port;
+              const { blocks, error } = await fetch("/_maypop/feed/blocks", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify(post.blocks),
+              })
+                .then((response) => response.json())
+                .catch(() => ({ error: "the local dev host did not answer" }));
+              if (port !== asker) return;
+              if (error) {
+                port.postMessage({ type: "maypop:share-error", id, code: "maypop/invalid-post", error });
+                return;
+              }
+              for (const { items } of blocks)
+                for (const { label, value } of items) stats.push(label + ": " + value);
+            }
             const link = path === "/" ? appUrl : appLink(path);
             shareTitle.textContent = typeof event.data.title === "string" && event.data.title.trim()
               ? event.data.title.trim()
               : "Share local app";
+            sharePost.hidden = !post;
+            sharePost.textContent = post
+              ? ["Post to your feed (preview only)", post.caption, post.title, ...stats].filter(Boolean).join("\\n")
+              : "";
             shareLink.href = link;
             shareLink.textContent = link;
             if (!shareCard.open) shareCard.showModal();
-            port.postMessage({ type: "maypop:share-done", id: event.data.id });
+            port.postMessage({ type: "maypop:share-done", id });
             return;
           }
           if (event.data?.type === "maypop:mcp-connect" && event.data?.id != null) {

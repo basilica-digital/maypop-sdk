@@ -19,6 +19,7 @@ export function shellShares(
   path?: unknown;
   title?: unknown;
   text?: unknown;
+  post?: unknown;
 }) => void {
   const answer = ({ id, code, error }: ShareAnswer) =>
     tellApp(
@@ -27,7 +28,7 @@ export function shellShares(
         : { type: "maypop:share-done", id },
     );
   win.__maypopShareAnswer = answer;
-  return ({ id, path, title, text }) => {
+  return ({ id, path, title, text, post }) => {
     if (typeof id !== "string") return;
     const view = win.ReactNativeWebView;
     if (!view) {
@@ -38,6 +39,8 @@ export function shellShares(
       });
       return;
     }
-    view.postMessage(JSON.stringify({ type: "share", id, path, title, text }));
+    view.postMessage(
+      JSON.stringify({ type: "share", id, path, title, text, post }),
+    );
   };
 }

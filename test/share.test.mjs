@@ -58,6 +58,28 @@ test("a share carries its title and text to the host", async () => {
   );
 });
 
+test("a share carries its post, and a malformed post is refused before sharing", async () => {
+  shares.length = 0;
+  const blocks = [{ type: "stats", items: [{ label: "Points", value: 412 }] }];
+  await maypop.share({
+    post: { title: " 412 ", caption: " Beat that ", blocks },
+  });
+  for (const [post, message] of [
+    [{ caption: "Beat that" }, /needs a title/],
+    [{ title: "a".repeat(121) }, /post\.title is at most 120/],
+    [{ title: "412", capton: "Beat that" }, /unknown field "capton"/],
+  ]) {
+    await assert.rejects(() => maypop.share({ post }), {
+      code: "maypop/invalid-post",
+      message,
+    });
+  }
+  assert.deepEqual(
+    shares.map(({ post }) => post),
+    [{ title: "412", caption: "Beat that", blocks }],
+  );
+});
+
 test("a share without a path, or with the root path, asks the host for the main screen", async () => {
   shares.length = 0;
   await maypop.share();

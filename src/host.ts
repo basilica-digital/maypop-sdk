@@ -611,6 +611,7 @@ import { updateGate } from "./shell-update-gate";
   if (cfg.showBadge === true) {
     mountMaypopBadge(window, {
       href: cfg.badgeUrl,
+      label: cfg.badgeLabel,
       zIndex: 2,
       yieldTo: [installEl, document.getElementById("update")],
     });

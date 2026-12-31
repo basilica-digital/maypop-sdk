@@ -1,10 +1,12 @@
-import type { ServerResponse } from "node:http";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { cardBlocks } from "../feed-blocks.js";
 import { feedInspectorHtml } from "./feed-inspector.js";
-import { sendEmpty, sendJson } from "./http.js";
+import { readJsonBody, sendEmpty, sendJson } from "./http.js";
 import type { SandboxState } from "./state.js";
 
 export async function handleFeedInspector(
   state: SandboxState,
+  request: IncomingMessage,
   method: string,
   url: URL,
   response: ServerResponse,
@@ -19,6 +21,15 @@ export async function handleFeedInspector(
   }
   if (method === "GET" && url.pathname === "/_maypop/feed.json") {
     sendJson(response, { cards: [...state.feed.value.cards].reverse() });
+    return true;
+  }
+  if (method === "POST" && url.pathname === "/_maypop/feed/blocks") {
+    const raw = await readJsonBody<unknown>(request);
+    try {
+      sendJson(response, { blocks: cardBlocks(raw) ?? [] });
+    } catch (error) {
+      sendJson(response, { error: (error as Error).message }, 400);
+    }
     return true;
   }
   if (method === "DELETE" && url.pathname === "/_maypop/feed") {
